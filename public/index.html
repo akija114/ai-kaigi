@@ -208,7 +208,8 @@ try{cfg=JSON.parse(localStorage.getItem('aikaigi-cfg'))||cfg}catch(e){}
 if(!cfg.url&&/\.workers\.dev$/.test(location.hostname))cfg.url=location.origin;
 const live=()=>!!(cfg.url&&cfg.pass);
 const statusEl=document.getElementById('status');
-const setStatus=()=>{statusEl.textContent=live()?'本物のAIとつながっています':'お試し版：設定でAIをつなぐと本物になります'};
+const hosted=/\.workers\.dev$/.test(location.hostname);
+const setStatus=()=>{statusEl.textContent=live()?'本物のAIとつながっています':(hosted?'⚙から合言葉を入れるとAIとつながります':'お試し版：設定でAIをつなぐと本物になります')};
 setStatus();
 async function api(path,body){
  const r=await fetch(cfg.url.replace(/\/+$/,'')+path,{method:body?'POST':'GET',headers:{'content-type':'application/json','x-pass':cfg.pass},body:body?JSON.stringify(body):undefined});
@@ -231,6 +232,7 @@ async function liveSay(id,extra){
 function done(){busy=false;send.disabled=false}
 
 async function run(T){
+ if(!live()&&hosted){addMsg('me',T);sys('まだAIとつながっていません。右上の⚙で合言葉を入れて「保存してつなぐ」を押してください。');openPanel();return}
  busy=true;send.disabled=true;addMsg('me',T);
  const order=['gpt','gem','grok'];
  order.concat('claude').forEach(id=>{setEx(id,'think');anim(id,'tilt');bubble(id,'考え中…')});
@@ -276,7 +278,8 @@ const panel=document.getElementById('panel'),wUrl=document.getElementById('wUrl'
 function showState(s){memoEl.textContent=s.memo||'（まだ何も覚えていません）';favEl.innerHTML=C.map(c=>`<div><b>${Number(s.favor?.[c.id])||0}</b>${c.name}</div>`).join('')}
 async function loadState(){if(!live()){memoEl.textContent='（まだつながっていません）';favEl.innerHTML='';return}
  memoEl.textContent='読み込み中…';try{showState(await api('/state'))}catch(e){memoEl.textContent='つながりませんでした：'+e.message}}
-document.getElementById('gear').addEventListener('click',()=>{wUrl.value=cfg.url;wPass.value=cfg.pass;panel.classList.add('on');loadState()});
+function openPanel(){wUrl.value=cfg.url;wPass.value=cfg.pass;panel.classList.add('on');loadState()}
+document.getElementById('gear').addEventListener('click',openPanel);
 document.getElementById('close').addEventListener('click',()=>panel.classList.remove('on'));
 panel.addEventListener('click',e=>{if(e.target===panel)panel.classList.remove('on')});
 document.getElementById('save').addEventListener('click',()=>{cfg={url:wUrl.value.trim(),pass:wPass.value};try{localStorage.setItem('aikaigi-cfg',JSON.stringify(cfg))}catch(e){}setStatus();loadState()});
