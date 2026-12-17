@@ -8,3 +8,6 @@
 - `wrangler.jsonc` … Cloudflareの設定（mainへのpushで自動デプロイ）
 
 APIキー（OPENROUTER_API_KEY）と合言葉（APP_PASS）はCloudflareのシークレットにだけ保存し、このリポジトリには入れない。
+
+更新履歴
+- 2026-12-18 CloudflareとGitHubを接続（自動デプロイ開始）、Geminiの返事が空になる問題を修正
