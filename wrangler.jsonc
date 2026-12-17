@@ -1,0 +1,12 @@
+// AI会議室：Cloudflareの自動デプロイ設定
+// アプリ本体（public/index.html）と中継サーバー（worker.js）を1つのURLで動かす
+{
+  "name": "ai-kaigi",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-17",
+  "assets": { "directory": "./public" },
+  "kv_namespaces": [
+    { "binding": "MEMORY", "id": "af21028884a84a91a6fd739e721f4cf5" }
+  ],
+  "observability": { "enabled": true }
+}

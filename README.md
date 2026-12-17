@@ -1,2 +1,10 @@
-# ai-kaigi
-AI会議室
+# AI会議室
+
+複数のAI（Claude・チャッピー・Gemini・Grok）がキャラクターとして議論する、ワダエアー社長専用の会議室アプリ。
+
+- アプリ：https://ai-kaigi.wada114aki.workers.dev
+- `public/index.html` … アプリ本体（画面）
+- `worker.js` … 中継サーバー（AIの呼び出し・記憶）
+- `wrangler.jsonc` … Cloudflareの設定（mainへのpushで自動デプロイ）
+
+APIキー（OPENROUTER_API_KEY）と合言葉（APP_PASS）はCloudflareのシークレットにだけ保存し、このリポジトリには入れない。
