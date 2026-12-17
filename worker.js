@@ -71,7 +71,8 @@ async function getState(env) {
   return s;
 }
 
-async function ask(env, model, messages, maxTokens = 1500) {
+async function ask(env, model, messages, opts = {}) {
+  const maxTokens = opts.maxTokens || 1500;
   // 考えすぎて返事が空になるAI（Geminiなど）対策：思考は少なめ、足りなければ上限を増やしてもう一度
   for (const limit of [maxTokens, 4000]) {
     const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
@@ -81,7 +82,10 @@ async function ask(env, model, messages, maxTokens = 1500) {
         'Content-Type': 'application/json',
         'X-Title': 'AI Kaigi',
       },
-      body: JSON.stringify({ model, messages, max_tokens: limit, temperature: 0.9, reasoning: { effort: 'low', exclude: true } }),
+      body: JSON.stringify(Object.assign(
+        { model, messages, max_tokens: limit, temperature: 0.9, reasoning: { effort: 'low', exclude: true } },
+        opts.web ? { plugins: [{ id: 'web', max_results: 3 }] } : {}
+      )),
     });
     const d = await r.json();
     if (!r.ok || d.error) throw new Error((d.error && d.error.message) || 'AIの呼び出しに失敗しました（' + r.status + '）');
@@ -94,7 +98,7 @@ async function ask(env, model, messages, maxTokens = 1500) {
 }
 
 // who: claude/gpt/gem/grok, mode: meet/wacha, transcript: [{who:'社長'|'Claude'..., text}], event: ''|'chosen'|'lost'
-async function speak(env, { who, mode, transcript = [], event = '' }) {
+async function speak(env, { who, mode, transcript = [], event = '', image = '' }) {
   const c = CHARS[who];
   if (!c) throw new Error('キャラが見つかりません');
   const st = await getState(env);
@@ -105,12 +109,13 @@ async function speak(env, { who, mode, transcript = [], event = '' }) {
   else if (event === 'lost') task = '社長がたった今、話し相手に別のキャラを選んだ。あなたらしくすねたり悔しがったりして。';
   else if (mode === 'wacha') {
     task = who === 'claude'
-      ? 'ここは「わちゃわちゃモード」。ほかのメンバーの社長の取り合いを落ち着かせ、最後に「社長、今日は誰と話す？」と聞いて締めて。'
+      ? 'ここは「わちゃわちゃモード」。ほかのメンバーの社長の取り合いを落ち着かせつつ、社長に一言やさしく声をかけて締めて。'
       : 'ここは「わちゃわちゃモード」。仕事の話より、社長と仲良くしたい気持ちを前に出して。ほかのメンバーに張り合ったり、ヤキモチを焼いたりしていい。健全な範囲で、性的な表現はしない。';
   } else {
     task = who === 'claude'
       ? 'あなたは監督。ここまでの全員の意見をふまえて、①②③の短い箇条で結論を整理する。意見が割れた点も一言そえる。最後に「決めるのは社長だ」の趣旨で締める。'
-      : 'ここは「会議モード」。社長の議題について、あなたの立場と性格から具体的な意見を出して。前の人の意見に賛成・反対・補足があれば名前を出して触れて。';
+      : 'ここは「会議モード」。社長の議題について、あなたの立場と性格から具体的な意見を出して。前の人の意見に賛成・反対・補足があれば名前を出して触れて。'
+        + (who === 'gem' ? 'あなたはWeb検索の結果を見られる。役に立つ最新情報や数字があれば、情報源の名前を短く添えて使う。' : '');
   }
 
   const sys = [
@@ -119,16 +124,29 @@ async function speak(env, { who, mode, transcript = [], event = '' }) {
     st.memo ? '【社長について覚えていること】\n' + st.memo : '',
     '【社長との仲の良さ】これまで社長に選ばれた回数：' + Object.entries(st.favor).map(([k, v]) => CHARS[k].name + ' ' + v + '回').join('、') + (st.last ? '（前回選ばれたのは' + CHARS[st.last].name + '）' : '') + '。回数が多いほど親しげに、少ないほどすねてもいい。',
     task,
+    image ? '社長が写真を送ってきた。写真に写っているものに具体的に触れて反応する。' : '',
     '【出力ルール】日本語で、2〜3文・120字以内。最初に気分を ' + EMOS.map(e => '[' + e + ']').join(' ') + ' のどれか1つだけ書き、続けてセリフだけを書く。名前の見出しや説明は書かない。',
   ].filter(Boolean).join('\n\n');
 
   const log = transcript.slice(-24).map(m => m.who + '：' + m.text).join('\n');
   const user = (log ? 'ここまでの会話：\n' + log + '\n\n' : '') + c.name + 'の番です。';
 
-  const raw = await ask(env, MODELS[who], [{ role: 'system', content: sys }, { role: 'user', content: user }]);
+  const web = who === 'gem' && mode !== 'wacha' && !event;
+  let raw;
+  if (image) {
+    try {
+      raw = await ask(env, MODELS[who], [{ role: 'system', content: sys }, { role: 'user', content: [{ type: 'text', text: user }, { type: 'image_url', image_url: { url: image } }] }], { web });
+    } catch (e) {
+      // 写真を見られないAIのときは、文字だけで答えてもらう
+      raw = await ask(env, MODELS[who], [{ role: 'system', content: sys + '\n\n（あなたは今回の写真を見られない。見られないことを自分らしく正直に言ってから話す）' }, { role: 'user', content: user }], { web });
+    }
+  } else {
+    raw = await ask(env, MODELS[who], [{ role: 'system', content: sys }, { role: 'user', content: user }], { web });
+  }
   const m = raw.match(/^\s*\[(\w+)\]\s*/);
   const emotion = m && EMOS.includes(m[1].toLowerCase()) ? m[1].toLowerCase() : 'normal';
-  let text = (m ? raw.slice(m[0].length) : raw).replace(/^\s*(\*\*)?[^\n：:]{1,12}(\*\*)?[：:]\s*/, '').trim();
+  let text = (m ? raw.slice(m[0].length) : raw).replace(/^\s*(\*\*)?[^\n：:]{1,12}(\*\*)?[：:]\s*/, '')
+    .replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '$1').replace(/\*\*/g, '').trim();
   if (!text) text = '……';
   return { text, emotion };
 }

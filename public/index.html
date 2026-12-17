@@ -120,8 +120,17 @@ textarea{flex:1;resize:none;height:46px;border-radius:14px;border:2px solid #fff
 textarea:focus{outline:none;border-color:var(--acc)}
 #send{border:0;background:var(--acc);color:#2a1d00;font-weight:800;border-radius:14px;padding:0 18px;min-height:46px;cursor:pointer}
 #send:disabled{opacity:.45}
+.cam{flex:none;width:46px;min-height:46px;border-radius:14px;background:#0000003a;border:2px solid #ffffff22;display:grid;place-items:center;cursor:pointer}
+.cam svg{width:24px;height:24px}
+.pv{display:flex;align-items:center;gap:10px;padding:8px 12px 0;background:var(--room)}
+.pv[hidden]{display:none}
+.pv img{height:64px;border-radius:10px}
+.pv button{border:0;background:var(--card);border-radius:999px;min-height:40px;padding:0 14px;font-weight:800;cursor:pointer}
+.me .bub img{display:block;max-width:220px;width:100%;border-radius:10px;margin-bottom:6px}
 </style>
+<div class="pv" id="pv" hidden><img alt="送る写真"><button type="button" id="pvx">写真をやめる</button></div>
 <form id="f">
+<label class="cam" aria-label="写真を送る"><input type="file" id="photo" accept="image/*" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></label>
 <textarea id="q" placeholder="例：曲げメモアプリ、有料にする？" aria-label="議題"></textarea>
 <button id="send">送信</button>
 </form>
@@ -162,9 +171,9 @@ const moveFor={happy:'hop',angry:'shake',surprise:'jolt',think:'tilt',pout:'shak
 function bubble(id,t){const b=S[id].sb;b.textContent=t;b.classList.toggle('on',!!t)}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 
-function addMsg(id,text){
+function addMsg(id,text,pic){
  const m=document.createElement('div');
- if(id==='me'){m.className='msg me';const b=document.createElement('div');b.className='bub';b.textContent=text;m.append(b)}
+ if(id==='me'){m.className='msg me';const b=document.createElement('div');b.className='bub';if(pic){const i=document.createElement('img');i.src=pic;i.alt='送った写真';b.append(i)}b.append(document.createTextNode(text));m.append(b)}
  else{const c=S[id].c;m.className='msg '+id;m.innerHTML=`<div class="ic">${face(c,1)}</div><div><b></b><div class="bub"></div></div>`;m.querySelector('b').textContent=c.name+'（'+c.role+'）'}
  log.append(m);log.scrollTop=log.scrollHeight;return m.querySelector('.bub');
 }
@@ -231,19 +240,19 @@ async function liveSay(id,extra){
 }
 function done(){busy=false;send.disabled=false}
 
-async function run(T){
- if(!live()&&hosted){addMsg('me',T);sys('まだAIとつながっていません。右上の⚙で合言葉を入れて「保存してつなぐ」を押してください。');openPanel();return}
- busy=true;send.disabled=true;addMsg('me',T);
+async function run(T,P){
+ if(!live()&&hosted){addMsg('me',T,P);sys('まだAIとつながっていません。右上の⚙で合言葉を入れて「保存してつなぐ」を押してください。');openPanel();return}
+ busy=true;send.disabled=true;addMsg('me',T,P);
  const order=['gpt','gem','grok'];
  order.concat('claude').forEach(id=>{setEx(id,'think');anim(id,'tilt');bubble(id,'考え中…')});
  if(live()){
-  history.push({who:'社長',text:T});
+  history.push({who:'社長',text:T+(P?'（写真つき）':'')});
+  const extra=P?{image:P}:null;
   try{
-   for(const id of order)await liveSay(id);
-   await liveSay('claude');
+   for(const id of order)await liveSay(id,extra);
+   await liveSay('claude',extra);
   }catch(e){C.forEach(c=>{bubble(c.id,'');setEx(c.id,'pout')});sys('うまくつながりませんでした：'+e.message);done();return}
   C.forEach(c=>anim(c.id,''));
-  if(mode==='wacha'){choose();return}
   api('/end',{transcript:history.slice(-24)}).catch(()=>{});
   await sleep(600);C.forEach(c=>setEx(c.id,'normal'));done();return;
  }
@@ -251,28 +260,8 @@ async function run(T){
  for(const id of order){bubble(id,'');const l=pick(mode,id);await say(id,fill(l.t,T),l.e)}
  bubble('claude','');const l=pick(mode,'claude');await say('claude',fill(l.t,T),l.e);
  C.forEach(c=>anim(c.id,''));
- if(mode==='wacha'){choose()}else{await sleep(600);C.forEach(c=>setEx(c.id,'normal'));done()}
+ await sleep(600);C.forEach(c=>setEx(c.id,'normal'));done()
 }
-function choose(){
- const p=document.createElement('div');p.className='pick';
- p.innerHTML=C.map(c=>`<button data-id="${c.id}">${c.name}</button>`).join('');
- log.append(p);log.scrollTop=log.scrollHeight;
- p.addEventListener('click',async e=>{const id=e.target.closest('button')?.dataset.id;if(!id)return;p.remove();const t=nameOf(id)+'と話す！';addMsg('me',t);
-  if(live()){
-   history.push({who:'社長',text:t});
-   try{
-    await liveSay(id,{event:'chosen'});
-    for(const c of C){if(c.id!==id)await liveSay(c.id,{event:'lost'})}
-   }catch(err){sys('うまくつながりませんでした：'+err.message)}
-   api('/end',{transcript:history.slice(-24),chosen:id}).catch(()=>{});
-  }else{
-   await say(id,L.win[id],'happy');
-   for(const c of C){if(c.id===id)continue;const [tx,ex]=L.lose[c.id];await say(c.id,tx,ex)}
-  }
-  setEx(id,'happy');anim(id,'hop');done();
- });
-}
-
 // ===== 設定パネル =====
 const panel=document.getElementById('panel'),wUrl=document.getElementById('wUrl'),wPass=document.getElementById('wPass'),memoEl=document.getElementById('memo'),favEl=document.getElementById('fav');
 function showState(s){memoEl.textContent=s.memo||'（まだ何も覚えていません）';favEl.innerHTML=C.map(c=>`<div><b>${Number(s.favor?.[c.id])||0}</b>${c.name}</div>`).join('')}
@@ -286,7 +275,12 @@ document.getElementById('save').addEventListener('click',()=>{cfg={url:wUrl.valu
 let resetArm=false;const resetBtn=document.getElementById('reset');
 resetBtn.addEventListener('click',async()=>{if(!live())return;if(!resetArm){resetArm=true;resetBtn.textContent='もう一度押すと消えます';setTimeout(()=>{resetArm=false;resetBtn.textContent='記憶をリセット'},3000);return}
  resetArm=false;resetBtn.textContent='記憶をリセット';try{showState(await api('/reset',{}));history=[]}catch(e){memoEl.textContent='失敗：'+e.message}});
-f.addEventListener('submit',e=>{e.preventDefault();const T=q.value.trim();if(!T||busy)return;q.value='';run(T)});
+// ===== 写真 =====
+const photo=document.getElementById('photo'),pv=document.getElementById('pv'),pvImg=pv.querySelector('img');let img='';
+async function shrink(file){const u=URL.createObjectURL(file);try{const im=new Image();im.src=u;await im.decode();const k=Math.min(1,1024/Math.max(im.naturalWidth,im.naturalHeight));const cv=document.createElement('canvas');cv.width=Math.round(im.naturalWidth*k);cv.height=Math.round(im.naturalHeight*k);cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);return cv.toDataURL('image/jpeg',.8)}finally{URL.revokeObjectURL(u)}}
+photo.addEventListener('change',async()=>{const file=photo.files[0];photo.value='';if(!file)return;try{img=await shrink(file);pvImg.src=img;pv.hidden=false}catch(e){sys('写真を読み込めませんでした')}});
+document.getElementById('pvx').addEventListener('click',()=>{img='';pv.hidden=true});
+f.addEventListener('submit',e=>{e.preventDefault();const T=q.value.trim();if((!T&&!img)||busy)return;const P=img;img='';pv.hidden=true;q.value='';run(T||'（写真を送りました）',P)});
 q.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();f.requestSubmit()}});
 
 const tapLines={claude:['…なんだ。','呼んだか？'],gpt:['なになに〜？','えへへ！'],gem:['はい、何でしょう？','…近いです。'],grok:['触んな。','…なんだよ。']};
