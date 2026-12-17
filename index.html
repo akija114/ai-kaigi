@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI会議室</title>
+<meta name="claude:search" content="四人のオリジナルキャラクターが会議をするチャット画面のお試し版。議題を送ると、キャラが考え中の顔をしてから順番に発言し、口パクや表情の変化、跳ねたり震えたりする動きで反応する。会議モードとわちゃわちゃモードがあり、最後に誰と話すかを選べる。設定でサーバーのURLと合言葉を入れると、本物の複数のAIが発言し、話し相手について覚えたことや選ばれた回数を表示する。ビジュアルノベルやグループチャット風の画面。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#16122b;--room:#231c45;--ink:#f4f0ff;--dim:#b5acd6;--acc:#ffcf4a;--card:#2d2558}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "M PLUS Rounded 1c","Hiragino Maru Gothic ProN",sans-serif;overflow:hidden;display:flex;flex-direction:column;height:100dvh}
+button,textarea{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--room)}
+h1{font-size:19px;line-height:1.1;margin:0;font-weight:800;flex:1}
+h1 small{display:block;font-size:12px;font-weight:500;color:var(--dim);margin-top:3px}
+.modes{display:flex;background:#0000003a;border-radius:999px;padding:3px}
+.modes button{border:0;background:none;padding:8px 12px;border-radius:999px;font-size:13px;min-height:40px;cursor:pointer;color:var(--dim)}
+.modes button[aria-pressed=true]{background:var(--acc);color:#2a1d00;font-weight:800}
+</style>
+<header>
+<h1>AI会議室<small id="status">お試し版：設定でAIをつなぐと本物になります</small></h1>
+<div class="modes" role="group" aria-label="モード">
+<button id="mMeet" aria-pressed="true">会議</button>
+<button id="mWacha" aria-pressed="false">わちゃわちゃ</button>
+</div>
+<button id="gear" class="gear" aria-label="設定">⚙</button>
+</header>
+<style>
+.gear{border:0;background:#0000003a;border-radius:50%;width:44px;height:44px;font-size:20px;cursor:pointer;flex:none}
+.panel{position:fixed;inset:0;z-index:9;background:#000a;display:none;align-items:flex-end;justify-content:center}
+.panel.on{display:flex}
+.sheet{background:var(--room);width:100%;max-width:560px;max-height:88dvh;overflow-y:auto;border-radius:20px 20px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom))}
+.sheet h2{font-size:18px;margin:0 0 10px}
+.sheet label{display:block;font-size:13px;color:var(--dim);margin:10px 0 4px}
+.sheet input{width:100%;font:inherit;font-size:16px;color:var(--ink);background:#0000003a;border:2px solid #ffffff22;border-radius:12px;padding:10px 12px}
+.row{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.row button{flex:1;border:0;border-radius:12px;min-height:44px;font-weight:800;cursor:pointer;background:var(--card)}
+.row .pri{background:var(--acc);color:#2a1d00}
+.mem{background:#0000003a;border-radius:12px;padding:10px 12px;font-size:14px;white-space:pre-wrap;margin-top:6px}
+.fav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:6px;text-align:center;font-size:13px}
+.fav div{background:#0000003a;border-radius:10px;padding:6px 2px}
+.fav b{display:block;font-size:20px;color:var(--acc)}
+</style>
+<div class="panel" id="panel">
+<div class="sheet">
+<h2>設定</h2>
+<label for="wUrl">WorkerのURL</label>
+<input id="wUrl" placeholder="https://ai-kaigi.〇〇.workers.dev" autocomplete="off" autocapitalize="off">
+<label for="wPass">合言葉</label>
+<input id="wPass" type="password" autocomplete="off">
+<div class="row"><button class="pri" id="save">保存してつなぐ</button><button id="close">閉じる</button></div>
+<label>社長について覚えていること</label>
+<div class="mem" id="memo">（まだつながっていません）</div>
+<label>選ばれた回数（好感度）</label>
+<div class="fav" id="fav"></div>
+<div class="row"><button id="reset">記憶をリセット</button></div>
+</div>
+</div>
+
+<style>
+.stage{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:18px 8px 10px;background:radial-gradient(120% 90% at 50% 110%,#4a3a8c 0,#2b2160 45%,var(--room) 75%);border-bottom:3px solid #0003}
+.stage::after{content:"";position:absolute;left:6%;right:6%;bottom:10px;height:18px;border-radius:50%;background:#0003}
+.seat{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;background:none;padding:0}
+.av{width:min(84px,21vw);aspect-ratio:1;animation:sway 4s ease-in-out infinite;transform-origin:50% 90%}
+.seat:nth-child(2) .av{animation-delay:-1s}.seat:nth-child(3) .av{animation-delay:-2.2s}.seat:nth-child(4) .av{animation-delay:-3.1s}
+.av svg{width:100%;height:100%;display:block;overflow:visible}
+.nm{font-size:13px;font-weight:800;margin-top:2px}
+.rl{font-size:11px;color:var(--dim)}
+.sb{position:absolute;top:-12px;left:50%;transform:translate(-50%,-6px);background:#fff;color:#2b2160;font-size:12px;font-weight:800;padding:2px 8px;border-radius:10px;white-space:nowrap;opacity:0;transition:.2s;pointer-events:none}
+.sb.on{opacity:1;transform:translate(-50%,-12px)}
+.seat.talk .nm{color:var(--acc)}
+.seat.talk .av{filter:drop-shadow(0 0 10px #ffcf4a88)}
+.hop{animation:hop .5s ease 2}
+.shake{animation:shake .12s linear 5}
+.tilt{animation:tilt 1.6s ease-in-out infinite}
+.jolt{animation:jolt .45s ease}
+.glow{animation:glow 1.2s ease-in-out 2}
+.ey{transform-box:fill-box;transform-origin:center;animation:blink 4.2s infinite}
+.seat:nth-child(2) .ey{animation-delay:-1.3s}.seat:nth-child(3) .ey{animation-delay:-2.6s}.seat:nth-child(4) .ey{animation-delay:-.7s}
+@keyframes sway{0%,100%{transform:rotate(-2deg)}50%{transform:rotate(2deg) translateY(-2px)}}
+@keyframes hop{0%,100%{transform:translateY(0)}40%{transform:translateY(-16px) scale(1.04)}}
+@keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+@keyframes tilt{0%,100%{transform:rotate(0)}50%{transform:rotate(-10deg)}}
+@keyframes jolt{0%{transform:scale(1)}30%{transform:scale(1.15) translateY(-6px) rotate(6deg)}100%{transform:scale(1)}}
+@keyframes glow{0%,100%{filter:drop-shadow(0 0 0 #ffcf4a)}50%{filter:drop-shadow(0 0 16px #ffcf4a)}}
+@keyframes blink{0%,93%,100%{transform:scaleY(1)}95.5%{transform:scaleY(.08)}}
+</style>
+<div class="stage" id="stage"></div>
+
+<style>
+.log{flex:1;overflow-y:auto;padding:14px 12px 8px;display:flex;flex-direction:column;gap:12px}
+.msg{display:flex;gap:8px;align-items:flex-start;max-width:640px}
+.msg .ic{width:38px;height:38px;flex:none;border-radius:50%;background:var(--card);overflow:hidden}
+.msg .ic svg{width:100%;height:100%}
+.msg b{display:block;font-size:12px;color:var(--dim);font-weight:800;margin:0 0 2px 4px}
+.bub{background:var(--card);padding:9px 13px;border-radius:4px 16px 16px 16px;white-space:pre-wrap}
+.me{align-self:flex-end;flex-direction:row-reverse}
+.me .bub{background:var(--acc);color:#2a1d00;border-radius:16px 4px 16px 16px;font-weight:800}
+.claude .bub{border:2px solid var(--acc)}
+.pick{display:flex;flex-wrap:wrap;gap:8px;padding-left:46px}
+.pick button{border:2px solid var(--acc);background:none;border-radius:999px;padding:8px 14px;min-height:44px;cursor:pointer;font-weight:800}
+.pick button:focus-visible,.modes button:focus-visible,#send:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.sys{align-self:center;font-size:13px;color:var(--dim)}
+</style>
+<div class="log" id="log" aria-live="polite">
+<div class="sys">社長、議題をどうぞ。キャラをタップすると反応します。</div>
+</div>
+
+<style>
+form{display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:var(--room)}
+textarea{flex:1;resize:none;height:46px;border-radius:14px;border:2px solid #ffffff22;background:#0000003a;padding:10px 12px;font-size:16px}
+textarea:focus{outline:none;border-color:var(--acc)}
+#send{border:0;background:var(--acc);color:#2a1d00;font-weight:800;border-radius:14px;padding:0 18px;min-height:46px;cursor:pointer}
+#send:disabled{opacity:.45}
+</style>
+<form id="f">
+<textarea id="q" placeholder="例：曲げメモアプリ、有料にする？" aria-label="議題"></textarea>
+<button id="send">送信</button>
+</form>
+
+<script>
+{
+const C=[
+ {id:'claude',name:'Claude',role:'監督',hair:'#e8774a',shade:'#b9532c',st:'bob'},
+ {id:'gpt',name:'チャッピー',role:'ムードメーカー',hair:'#2cc28f',shade:'#1a8a63',st:'twin'},
+ {id:'gem',name:'Gemini',role:'参謀',hair:'#5a7dff',shade:'#3450c9',st:'long',gl:1},
+ {id:'grok',name:'Grok',role:'ツッコミ',hair:'#a4adbd',shade:'#6d7688',st:'spiky'}
+];
+const back={twin:'<circle cx="15" cy="58" r="13"/><circle cx="85" cy="58" r="13"/><path d="M8 62 Q4 86 16 92 Q14 76 20 66Z M92 62 Q96 86 84 92 Q86 76 80 66Z"/>',long:'<path d="M20 44 Q16 88 30 94 L70 94 Q84 88 80 44Z"/>',bob:'<path d="M19 46 Q17 76 28 80 L72 80 Q83 76 81 46Z"/>',spiky:''};
+const front={
+ bob:'M20 52 Q17 18 50 17 Q83 18 80 52 Q72 34 58 31 Q50 38 40 31 Q27 35 20 52Z',
+ twin:'M21 50 Q21 19 50 18 Q79 19 79 50 Q68 30 57 35 Q49 27 39 35 Q29 31 21 50Z',
+ long:'M20 54 Q17 17 50 16 Q83 17 80 54 Q75 35 61 31 Q50 39 35 32 Q25 38 20 54Z',
+ spiky:'M20 52 L16 30 L27 32 L28 14 L40 25 L50 9 L59 24 L72 13 L73 30 L84 28 L80 52 Q67 34 50 34 Q33 34 20 52Z'
+};
+const E={
+ normal:{ey:'<ellipse cx="39" cy="53" rx="3.6" ry="5"/><ellipse cx="61" cy="53" rx="3.6" ry="5"/>',br:'',c:'M45 70 Q50 73 55 70',o:'M44 68 Q50 79 56 68Z',fx:''},
+ happy:{ey:'<path d="M34 54 Q39 46 44 54 M56 54 Q61 46 66 54" fill="none" stroke="#2a2230" stroke-width="3" stroke-linecap="round"/>',br:'',c:'M42 67 Q50 77 58 67',o:'M42 66 Q50 83 58 66Z',fx:'<text x="84" y="22" font-size="16" fill="#ffcf4a">♪</text>'},
+ think:{ey:'<ellipse cx="40" cy="51" rx="3" ry="4.2"/><ellipse cx="62" cy="51" rx="3" ry="4.2"/>',br:'M34 44 Q39 41 44 44 M56 41 Q61 38 66 42',c:'M46 71 L55 69',o:'M46 70 Q50 76 54 70Z',fx:'<text x="74" y="20" font-size="18" fill="#fff" font-weight="800">…</text>'},
+ angry:{ey:'<ellipse cx="39" cy="54" rx="3.6" ry="4"/><ellipse cx="61" cy="54" rx="3.6" ry="4"/>',br:'M32 43 L45 48 M68 43 L55 48',c:'M44 73 Q50 68 56 73',o:'M44 73 Q50 63 56 73 Q50 77 44 73Z',fx:'<path d="M80 14 l6 6 m0 -6 l-6 6 M86 22 l6 6 m0 -6 l-6 6" stroke="#ff5a6e" stroke-width="3" stroke-linecap="round"/>'},
+ surprise:{ey:'<circle cx="39" cy="52" r="5.5" fill="#fff" stroke="#2a2230" stroke-width="2"/><circle cx="61" cy="52" r="5.5" fill="#fff" stroke="#2a2230" stroke-width="2"/><circle cx="39" cy="52" r="2"/><circle cx="61" cy="52" r="2"/>',br:'M33 40 Q39 35 45 40 M55 40 Q61 35 67 40',c:'M47 71 a3 4 0 1 0 6 0 a3 4 0 1 0 -6 0',o:'M45 70 a5 7 0 1 0 10 0 a5 7 0 1 0 -10 0',fx:'<text x="80" y="24" font-size="22" fill="#ffcf4a" font-weight="800">！</text>'},
+ pout:{ey:'<path d="M34 53 L44 53 M56 53 L66 53" stroke="#2a2230" stroke-width="3" stroke-linecap="round"/>',br:'M34 45 L44 43 M56 43 L66 45',c:'M45 72 Q50 69 55 72',o:'M45 72 Q50 67 55 72 Q50 75 45 72Z',fx:'<path d="M78 30 q4 -8 8 0 a4 4 0 1 1 -8 0Z" fill="#8fd3ff"/>'}
+};
+const face=(c,small)=>`<svg viewBox="0 0 100 100" aria-hidden="true"><g fill="${c.shade}">${back[c.st]}</g><circle cx="50" cy="54" r="30" fill="#ffe2cc"/><ellipse cx="32" cy="64" rx="5" ry="3" fill="#ff9fb0" opacity=".7"/><ellipse cx="68" cy="64" rx="5" ry="3" fill="#ff9fb0" opacity=".7"/><g class="ey" fill="#2a2230">${E.normal.ey}</g>${c.gl?'<g fill="none" stroke="#3450c9" stroke-width="2.2"><circle cx="39" cy="53" r="8.5"/><circle cx="61" cy="53" r="8.5"/><path d="M47.5 53 L52.5 53"/></g>':''}<path class="br" d="" fill="none" stroke="${c.shade}" stroke-width="3" stroke-linecap="round"/><path class="m" d="${E.normal.c}" fill="none" stroke="#8a3040" stroke-width="2.6" stroke-linecap="round"/><path d="${front[c.st]}" fill="${c.hair}"/>${small?'':'<g class="fx"></g>'}</svg>`;
+
+const stage=document.getElementById('stage'),log=document.getElementById('log'),f=document.getElementById('f'),q=document.getElementById('q'),send=document.getElementById('send');
+stage.innerHTML=C.map(c=>`<button class="seat" id="s-${c.id}" aria-label="${c.name}"><span class="sb"></span><div class="av">${face(c)}</div><span class="nm">${c.name}</span><span class="rl">${c.role}</span></button>`).join('');
+const S={};C.forEach(c=>{const el=document.getElementById('s-'+c.id);S[c.id]={c,el,av:el.querySelector('.av'),svg:el.querySelector('svg'),sb:el.querySelector('.sb'),ex:'normal'}});
+
+function setEx(id,ex){const s=S[id],d=E[ex];s.ex=ex;s.svg.querySelector('.ey').innerHTML=d.ey;s.svg.querySelector('.br').setAttribute('d',d.br);mouth(id,false);s.svg.querySelector('.fx').innerHTML=d.fx}
+function mouth(id,open){const s=S[id],d=E[s.ex],m=s.svg.querySelector('.m');m.setAttribute('d',open?d.o:d.c);m.setAttribute('fill',open?'#c94a5e':'none')}
+function anim(id,cls){const a=S[id].av;a.classList.remove('hop','shake','tilt','jolt','glow');void a.offsetWidth;if(cls)a.classList.add(cls)}
+const moveFor={happy:'hop',angry:'shake',surprise:'jolt',think:'tilt',pout:'shake',normal:''};
+function bubble(id,t){const b=S[id].sb;b.textContent=t;b.classList.toggle('on',!!t)}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+function addMsg(id,text){
+ const m=document.createElement('div');
+ if(id==='me'){m.className='msg me';const b=document.createElement('div');b.className='bub';b.textContent=text;m.append(b)}
+ else{const c=S[id].c;m.className='msg '+id;m.innerHTML=`<div class="ic">${face(c,1)}</div><div><b></b><div class="bub"></div></div>`;m.querySelector('b').textContent=c.name+'（'+c.role+'）'}
+ log.append(m);log.scrollTop=log.scrollHeight;return m.querySelector('.bub');
+}
+async function say(id,text,ex){
+ const s=S[id];C.forEach(c=>S[c.id].el.classList.remove('talk'));s.el.classList.add('talk');bubble(id,'');
+ setEx(id,ex);anim(id,id==='claude'&&ex==='happy'?'glow':moveFor[ex]);
+ const b=addMsg(id,'');let open=false;const t=setInterval(()=>{open=!open;mouth(id,open)},120);
+ for(const ch of text){b.textContent+=ch;log.scrollTop=log.scrollHeight;await sleep(32)}
+ clearInterval(t);mouth(id,false);s.el.classList.remove('talk');await sleep(450);
+}
+
+const L={
+ meet:{
+  gpt:[{t:'「T」いいじゃん！まずは小さくやってみて、ダメなら直せばいいって！',e:'happy'},{t:'アイデア出すね！「T」なら、A案・B案・C案を並べて、一番ワクワクするのを選ぼ！',e:'happy'},{t:'社長ならいけるって！「T」、私は全力で応援する派〜！',e:'happy'}],
+  gem:[{t:'「T」を整理すると、判断のポイントは「お金・時間・効果」の3つです。',e:'think'},{t:'似たケースでは、最初に小さく試した人ほどうまくいっています。いきなり大きく動くのはおすすめしません。',e:'think'},{t:'材料がまだ少ないですね。「T」の費用と、かかる時間をまず数字で出しましょう。',e:'think'}],
+  grok:[{t:'待て待て。「T」、本当に今やる必要あるか？ 時間ないんだろ。',e:'angry'},{t:'甘いな。失敗したときどうするか、考えてから言えよ。',e:'angry'},{t:'…チッ、まあ悪くはねえ。けど無理はすんなよ。',e:'surprise'}],
+  claude:[{t:'整理する。チャッピーは賛成、Grokは慎重、Geminiは材料集め。\n①まず小さく試す\n②お金と時間の上限を決める\n③1週間後に見直す\n最終判断は社長だ。',e:'happy'},{t:'結論。「T」はやる価値あり。ただし条件付きだ。\n上限を決めて、小さく始めること。\n決めるのは社長、あなただ。',e:'happy'}]
+ },
+ wacha:{
+  gpt:[{t:'「T」？ そんなことより社長おつかれ〜！今日は私とおしゃべりしよ！',e:'happy'},{t:'社長〜！今日の現場どうだった？ 一番に聞くのは私だからね！',e:'happy'}],
+  gem:[{t:'記録によると、社長が一番長く話している相手は私です。つまり今日も私ですね。',e:'think'},{t:'「T」の件なら私が一番詳しいですよ。…ついでに、もう少し一緒にいてもいいですか？',e:'think'}],
+  grok:[{t:'…別に社長と話したいわけじゃねえけど。隣、空いてるぞ。',e:'pout'},{t:'おい、お前らうるせえ。社長は疲れてんだよ。…俺が静かに付き合ってやる。',e:'angry'}],
+  claude:[{t:'全員落ち着け。…社長、今日は誰と話す？',e:'normal'}]
+ },
+ win:{gpt:'やった〜！社長大好き！今日はいっぱい話そうね！',gem:'…計算どおりです。いえ、正直うれしいです。',grok:'…フン。最初から俺にしとけよ。（ちょっとうれしそう）',claude:'…そうか。任せろ。今日は最後まで付き合う。'},
+ lose:{gpt:['え〜！次は絶対わたしだからね！','pout'],gem:['…データを見直します。次は負けません。','pout'],grok:['チッ。…別に気にしてねえし。','angry'],claude:['…社長が決めたなら従う。','pout']}
+};
+const last={};
+function pick(mode,id){const a=L[mode][id];let i=Math.floor(Math.random()*a.length);if(a.length>1&&i===last[mode+id])i=(i+1)%a.length;last[mode+id]=i;return a[i]}
+const fill=(t,T)=>t.split('T').join(T);
+
+let mode='meet',busy=false;
+const mMeet=document.getElementById('mMeet'),mWacha=document.getElementById('mWacha');
+function setMode(m){mode=m;mMeet.setAttribute('aria-pressed',m==='meet');mWacha.setAttribute('aria-pressed',m==='wacha');q.placeholder=m==='meet'?'例：曲げメモアプリ、有料にする？':'例：ただいま〜、今日つかれた'}
+mMeet.addEventListener('click',()=>setMode('meet'));mWacha.addEventListener('click',()=>setMode('wacha'));
+
+// ===== 接続設定 =====
+let cfg={url:'',pass:''};
+try{cfg=JSON.parse(localStorage.getItem('aikaigi-cfg'))||cfg}catch(e){}
+const live=()=>!!(cfg.url&&cfg.pass);
+const statusEl=document.getElementById('status');
+const setStatus=()=>{statusEl.textContent=live()?'本物のAIとつながっています':'お試し版：設定でAIをつなぐと本物になります'};
+setStatus();
+async function api(path,body){
+ const r=await fetch(cfg.url.replace(/\/+$/,'')+path,{method:body?'POST':'GET',headers:{'content-type':'application/json','x-pass':cfg.pass},body:body?JSON.stringify(body):undefined});
+ const d=await r.json().catch(()=>({error:'サーバーの応答が読めません（'+r.status+'）'}));
+ if(!r.ok||d.error)throw new Error(d.error||('エラー '+r.status));
+ return d;
+}
+function sys(t){const d=document.createElement('div');d.className='sys';d.textContent=t;log.append(d);log.scrollTop=log.scrollHeight}
+
+let history=[];
+const nameOf=id=>S[id].c.name;
+async function liveSay(id,extra){
+ bubble(id,'考え中…');setEx(id,'think');anim(id,'tilt');
+ const r=await api('/speak',Object.assign({who:id,mode,transcript:history},extra||{}));
+ bubble(id,'');
+ const ex=E[r.emotion]?r.emotion:'normal';
+ history.push({who:nameOf(id),text:r.text});
+ await say(id,r.text,ex);
+}
+function done(){busy=false;send.disabled=false}
+
+async function run(T){
+ busy=true;send.disabled=true;addMsg('me',T);
+ const order=['gpt','gem','grok'];
+ order.concat('claude').forEach(id=>{setEx(id,'think');anim(id,'tilt');bubble(id,'考え中…')});
+ if(live()){
+  history.push({who:'社長',text:T});
+  try{
+   for(const id of order)await liveSay(id);
+   await liveSay('claude');
+  }catch(e){C.forEach(c=>{bubble(c.id,'');setEx(c.id,'pout')});sys('うまくつながりませんでした：'+e.message);done();return}
+  C.forEach(c=>anim(c.id,''));
+  if(mode==='wacha'){choose();return}
+  api('/end',{transcript:history.slice(-24)}).catch(()=>{});
+  await sleep(600);C.forEach(c=>setEx(c.id,'normal'));done();return;
+ }
+ await sleep(1100);
+ for(const id of order){bubble(id,'');const l=pick(mode,id);await say(id,fill(l.t,T),l.e)}
+ bubble('claude','');const l=pick(mode,'claude');await say('claude',fill(l.t,T),l.e);
+ C.forEach(c=>anim(c.id,''));
+ if(mode==='wacha'){choose()}else{await sleep(600);C.forEach(c=>setEx(c.id,'normal'));done()}
+}
+function choose(){
+ const p=document.createElement('div');p.className='pick';
+ p.innerHTML=C.map(c=>`<button data-id="${c.id}">${c.name}</button>`).join('');
+ log.append(p);log.scrollTop=log.scrollHeight;
+ p.addEventListener('click',async e=>{const id=e.target.closest('button')?.dataset.id;if(!id)return;p.remove();const t=nameOf(id)+'と話す！';addMsg('me',t);
+  if(live()){
+   history.push({who:'社長',text:t});
+   try{
+    await liveSay(id,{event:'chosen'});
+    for(const c of C){if(c.id!==id)await liveSay(c.id,{event:'lost'})}
+   }catch(err){sys('うまくつながりませんでした：'+err.message)}
+   api('/end',{transcript:history.slice(-24),chosen:id}).catch(()=>{});
+  }else{
+   await say(id,L.win[id],'happy');
+   for(const c of C){if(c.id===id)continue;const [tx,ex]=L.lose[c.id];await say(c.id,tx,ex)}
+  }
+  setEx(id,'happy');anim(id,'hop');done();
+ });
+}
+
+// ===== 設定パネル =====
+const panel=document.getElementById('panel'),wUrl=document.getElementById('wUrl'),wPass=document.getElementById('wPass'),memoEl=document.getElementById('memo'),favEl=document.getElementById('fav');
+function showState(s){memoEl.textContent=s.memo||'（まだ何も覚えていません）';favEl.innerHTML=C.map(c=>`<div><b>${Number(s.favor?.[c.id])||0}</b>${c.name}</div>`).join('')}
+async function loadState(){if(!live()){memoEl.textContent='（まだつながっていません）';favEl.innerHTML='';return}
+ memoEl.textContent='読み込み中…';try{showState(await api('/state'))}catch(e){memoEl.textContent='つながりませんでした：'+e.message}}
+document.getElementById('gear').addEventListener('click',()=>{wUrl.value=cfg.url;wPass.value=cfg.pass;panel.classList.add('on');loadState()});
+document.getElementById('close').addEventListener('click',()=>panel.classList.remove('on'));
+panel.addEventListener('click',e=>{if(e.target===panel)panel.classList.remove('on')});
+document.getElementById('save').addEventListener('click',()=>{cfg={url:wUrl.value.trim(),pass:wPass.value};try{localStorage.setItem('aikaigi-cfg',JSON.stringify(cfg))}catch(e){}setStatus();loadState()});
+let resetArm=false;const resetBtn=document.getElementById('reset');
+resetBtn.addEventListener('click',async()=>{if(!live())return;if(!resetArm){resetArm=true;resetBtn.textContent='もう一度押すと消えます';setTimeout(()=>{resetArm=false;resetBtn.textContent='記憶をリセット'},3000);return}
+ resetArm=false;resetBtn.textContent='記憶をリセット';try{showState(await api('/reset',{}));history=[]}catch(e){memoEl.textContent='失敗：'+e.message}});
+f.addEventListener('submit',e=>{e.preventDefault();const T=q.value.trim();if(!T||busy)return;q.value='';run(T)});
+q.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();f.requestSubmit()}});
+
+const tapLines={claude:['…なんだ。','呼んだか？'],gpt:['なになに〜？','えへへ！'],gem:['はい、何でしょう？','…近いです。'],grok:['触んな。','…なんだよ。']};
+const tapEx=['surprise','happy','pout'];
+C.forEach(c=>S[c.id].el.addEventListener('click',async()=>{if(busy)return;const ex=tapEx[Math.floor(Math.random()*3)];setEx(c.id,ex);anim(c.id,moveFor[ex]||'jolt');const a=tapLines[c.id];bubble(c.id,a[Math.floor(Math.random()*a.length)]);
+ let o=false;const t=setInterval(()=>{o=!o;mouth(c.id,o)},120);await sleep(700);clearInterval(t);mouth(c.id,false);await sleep(900);bubble(c.id,'');setEx(c.id,'normal')}));
+}
+</script>
+</body>
+</html>
