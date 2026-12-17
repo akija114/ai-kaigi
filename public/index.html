@@ -204,6 +204,8 @@ mMeet.addEventListener('click',()=>setMode('meet'));mWacha.addEventListener('cli
 // ===== 接続設定 =====
 let cfg={url:'',pass:''};
 try{cfg=JSON.parse(localStorage.getItem('aikaigi-cfg'))||cfg}catch(e){}
+// 中継サーバーと同じ場所で開いたときは、URLの入力を省略できる
+if(!cfg.url&&/\.workers\.dev$/.test(location.hostname))cfg.url=location.origin;
 const live=()=>!!(cfg.url&&cfg.pass);
 const statusEl=document.getElementById('status');
 const setStatus=()=>{statusEl.textContent=live()?'本物のAIとつながっています':'お試し版：設定でAIをつなぐと本物になります'};
