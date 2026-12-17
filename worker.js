@@ -71,19 +71,26 @@ async function getState(env) {
   return s;
 }
 
-async function ask(env, model, messages, maxTokens = 700) {
-  const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      Authorization: 'Bearer ' + env.OPENROUTER_API_KEY,
-      'Content-Type': 'application/json',
-      'X-Title': 'AI Kaigi',
-    },
-    body: JSON.stringify({ model, messages, max_tokens: maxTokens, temperature: 0.9 }),
-  });
-  const d = await r.json();
-  if (!r.ok || d.error) throw new Error((d.error && d.error.message) || 'AIの呼び出しに失敗しました（' + r.status + '）');
-  return ((d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) || '').trim();
+async function ask(env, model, messages, maxTokens = 1500) {
+  // 考えすぎて返事が空になるAI（Geminiなど）対策：思考は少なめ、足りなければ上限を増やしてもう一度
+  for (const limit of [maxTokens, 4000]) {
+    const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + String(env.OPENROUTER_API_KEY).trim(),
+        'Content-Type': 'application/json',
+        'X-Title': 'AI Kaigi',
+      },
+      body: JSON.stringify({ model, messages, max_tokens: limit, temperature: 0.9, reasoning: { effort: 'low', exclude: true } }),
+    });
+    const d = await r.json();
+    if (!r.ok || d.error) throw new Error((d.error && d.error.message) || 'AIの呼び出しに失敗しました（' + r.status + '）');
+    let c = d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content;
+    if (Array.isArray(c)) c = c.map(p => (typeof p === 'string' ? p : p.text || '')).join('');
+    c = (c || '').trim();
+    if (c) return c;
+  }
+  return '';
 }
 
 // who: claude/gpt/gem/grok, mode: meet/wacha, transcript: [{who:'社長'|'Claude'..., text}], event: ''|'chosen'|'lost'
@@ -136,7 +143,7 @@ async function endSession(env, { transcript = [], chosen = '' }) {
     const sys = 'あなたは記録係。社長について長く覚えておく価値のある事実だけを、短い箇条書き（各行「- 」で始める、最大12行）で管理する。推測は書かない。社長が自分で言ったことだけを書く。新しい情報がなければ、既存のメモをそのまま返す。メモ以外は何も書かない。';
     const user = '【既存のメモ】\n' + (st.memo || '（なし）') + '\n\n【今回の社長の発言】\n' + said + '\n\n更新後のメモ：';
     try {
-      const memo = await ask(env, MODELS.claude, [{ role: 'system', content: sys }, { role: 'user', content: user }], 600);
+      const memo = await ask(env, MODELS.claude, [{ role: 'system', content: sys }, { role: 'user', content: user }]);
       if (memo && memo.length < 1500) st.memo = memo;
     } catch (e) { /* 記憶の更新に失敗しても会話は続ける */ }
   }
