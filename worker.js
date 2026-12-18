@@ -65,6 +65,10 @@ export default {
       if (path === '/speak') return json(await speak(env, body));
       if (path === '/page') return json(await readPage(body.url));
       if (path === '/end') return json(await endSession(env, body));
+      if (path === '/logs') return json({ logs: (await env.MEMORY.get('logs', 'json')) || [] });
+      if (path === '/log') return json((await env.MEMORY.get('log:' + safeId(body.id), 'json')) || { msgs: [] });
+      if (path === '/save') return json(await saveLog(env, body));
+      if (path === '/dellog') return json(await delLog(env, body.id));
       if (path === '/reset') { await env.MEMORY.delete('state'); return json(await getState(env)); }
       return json({ error: 'not found' }, 404);
     } catch (e) {
@@ -76,7 +80,31 @@ export default {
 async function getState(env) {
   const s = (await env.MEMORY.get('state', 'json')) || {};
   s.memo = s.memo || '';
+  s.recent = s.recent || [];
   return s;
+}
+
+// ===== 会議の記録 =====
+function safeId(id) {
+  if (!/^[a-z0-9]{4,40}$/.test(String(id || ''))) throw new Error('記録のIDが正しくありません');
+  return id;
+}
+async function saveLog(env, { id, title = '', mode = 'meet', msgs = [] }) {
+  id = safeId(id);
+  const clean = msgs.slice(-400).map(m => ({ t: m.t, who: m.who, text: String(m.text || '').slice(0, 4000), ex: m.ex, pic: !!m.pic }));
+  const date = Date.now();
+  await env.MEMORY.put('log:' + id, JSON.stringify({ id, title, mode, date, msgs: clean }));
+  const idx = ((await env.MEMORY.get('logs', 'json')) || []).filter(x => x.id !== id);
+  idx.unshift({ id, title: String(title).slice(0, 40), mode, date, n: clean.length });
+  await env.MEMORY.put('logs', JSON.stringify(idx.slice(0, 100)));
+  return { ok: true };
+}
+async function delLog(env, id) {
+  id = safeId(id);
+  await env.MEMORY.delete('log:' + id);
+  const idx = ((await env.MEMORY.get('logs', 'json')) || []).filter(x => x.id !== id);
+  await env.MEMORY.put('logs', JSON.stringify(idx));
+  return { logs: idx };
 }
 
 async function ask(env, model, messages, opts = {}) {
@@ -161,6 +189,7 @@ async function speak(env, { who, mode = 'meet', round = 1, final = false, transc
     '会議室のメンバー：' + others + '。話し相手は' + USER + '。アキトを「社長」とは呼ばない。',
     serious ? HONEST : '',
     st.memo ? '【アキトについて覚えていること】\n' + st.memo : '',
+    st.recent.length ? '【これまでの会議（古い順）】\n' + st.recent.map(r => '- ' + r.text).join('\n') + '\n（関係があれば「前に〜って話したよね」と触れてよい）' : '',
     page ? '【アキトが送ったページの中身（' + (page.title || page.url) + '）】\n' + String(page.text || '').slice(0, 8000) : '',
     image ? 'アキトが写真を送ってきた。写真に写っているものに具体的に触れる。' : '',
     task,
@@ -197,16 +226,22 @@ async function speak(env, { who, mode = 'meet', round = 1, final = false, transc
   return { text, emotion, cost: res.cost };
 }
 
-// 会話の終わりに記憶を更新
+// 会話の終わりに記憶を更新（アキトについてのメモ＋今回の会議の一行要約を、1回の呼び出しでまとめて作る）
 async function endSession(env, { transcript = [] }) {
   const st = await getState(env);
   const said = transcript.filter(m => m.who === 'アキト' || m.who === '社長').map(m => m.text).join('\n');
   if (said.trim()) {
-    const sys = 'あなたは記録係。アキトについて長く覚えておく価値のある事実だけを、短い箇条書き（各行「- 」で始める、最大12行）で管理する。推測は書かない。アキトが自分で言ったことだけを書く。新しい情報がなければ、既存のメモをそのまま返す。メモ以外は何も書かない。「社長」という呼び方は使わない。';
-    const user = '【既存のメモ】\n' + (st.memo || '（なし）') + '\n\n【今回のアキトの発言】\n' + said + '\n\n更新後のメモ：';
+    const sys = 'あなたは記録係。次の2つを書く。\n1. アキトについて長く覚えておく価値のある事実だけの箇条書き（各行「- 」で始める、最大12行）。推測は書かない。アキトが自分で言ったことだけ。新しい情報がなければ既存のメモをそのまま。「社長」という呼び方は使わない。\n2. その次の行に「===要約===」と書き、その下に今回の会議の議題と結論を60字以内の1行で書く。\nそれ以外は何も書かない。';
+    const all = transcript.slice(-24).map(m => m.who + '：' + m.text).join('\n').slice(-6000);
+    const user = '【既存のメモ】\n' + (st.memo || '（なし）') + '\n\n【今回の会議】\n' + all + '\n\n出力：';
     try {
-      const memo = (await ask(env, MODELS.claude, [{ role: 'system', content: sys }, { role: 'user', content: user }])).text;
+      const out = (await ask(env, MODELS.claude, [{ role: 'system', content: sys }, { role: 'user', content: user }])).text;
+      const [memo, summary] = out.split('===要約===').map(x => (x || '').trim());
       if (memo && memo.length < 1500) st.memo = memo;
+      if (summary) {
+        const d = new Date(Date.now() + 9 * 3600e3);
+        st.recent = st.recent.concat({ text: (d.getUTCMonth() + 1) + '/' + d.getUTCDate() + ' ' + summary.split('\n')[0].slice(0, 80) }).slice(-8);
+      }
     } catch (e) { /* 記憶の更新に失敗しても会話は続ける */ }
   }
   await env.MEMORY.put('state', JSON.stringify(st));
