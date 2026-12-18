@@ -50,6 +50,12 @@ h1 small{display:block;font-size:12px;font-weight:500;color:var(--dim);margin-to
 .logs button{display:flex;justify-content:space-between;gap:10px;text-align:left;border:0;border-radius:12px;background:#0000003a;padding:10px 12px;min-height:44px;cursor:pointer}
 .logs button.cur{outline:2px solid var(--acc)}
 .logs small{color:var(--dim);flex:none}
+.chars textarea{width:100%;min-height:84px;height:auto;resize:vertical;font-size:15px;margin-top:4px}
+.chars .who{display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-weight:800}
+.chars .who button{border:0;background:none;color:var(--dim);font-size:13px;min-height:36px;cursor:pointer;text-decoration:underline}
+.seg{display:flex;gap:6px;margin-top:4px}
+.seg button{flex:1;border:0;border-radius:10px;min-height:40px;background:#0000003a;font-weight:800;cursor:pointer;color:var(--dim)}
+.seg button[aria-pressed=true]{background:var(--acc);color:#2a1d00}
 .fav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:6px;text-align:center;font-size:13px}
 .fav div{background:#0000003a;border-radius:10px;padding:6px 2px}
 .fav b{display:block;font-size:20px;color:var(--acc)}
@@ -59,6 +65,13 @@ h1 small{display:block;font-size:12px;font-weight:500;color:var(--dim);margin-to
 <h2>会議の記録</h2>
 <div class="row"><button class="pri" id="newMeet">＋ 新しい会議</button></div>
 <div class="logs" id="logs"></div>
+<h2 style="margin-top:22px">キャラの性格</h2>
+<label>キャラの濃さ</label>
+<div class="seg" id="strength"><button data-v="low">控えめ</button><button data-v="mid">ふつう</button><button data-v="high">濃いめ</button></div>
+<label>発言の長さ</label>
+<div class="seg" id="length"><button data-v="short">短め</button><button data-v="mid">ふつう</button><button data-v="long">長め</button></div>
+<div class="chars" id="chars"></div>
+<div class="row"><button class="pri" id="saveChars">性格を保存</button></div>
 <h2 style="margin-top:22px">設定</h2>
 <label for="wUrl">WorkerのURL</label>
 <input id="wUrl" placeholder="https://ai-kaigi.〇〇.workers.dev" autocomplete="off" autocapitalize="off">
@@ -303,7 +316,22 @@ const panel=document.getElementById('panel'),wUrl=document.getElementById('wUrl'
 function showState(s){memoEl.textContent=s.memo||'（まだ何も覚えていません）'}
 async function loadState(){if(!live()){memoEl.textContent='（まだつながっていません）';return}
  memoEl.textContent='読み込み中…';try{showState(await api('/state'))}catch(e){memoEl.textContent='つながりませんでした：'+e.message}}
-function openPanel(){wUrl.value=cfg.url;wPass.value=cfg.pass;panel.classList.add('on');loadState();loadLogs()}
+function openPanel(){wUrl.value=cfg.url;wPass.value=cfg.pass;panel.classList.add('on');loadState();loadLogs();loadChars()}
+// ===== キャラの性格 =====
+const charsEl=document.getElementById('chars'),strEl=document.getElementById('strength'),lenEl=document.getElementById('length');
+let charSet=null;
+const segSet=(el,v)=>el.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v));
+const segGet=el=>(el.querySelector('[aria-pressed=true]')||{}).dataset?.v;
+[strEl,lenEl].forEach(el=>el.addEventListener('click',e=>{const b=e.target.closest('button');if(b)segSet(el,b.dataset.v)}));
+async function loadChars(){if(!live()){charsEl.textContent='';return}
+ try{charSet=await api('/chars',{});segSet(strEl,charSet.strength);segSet(lenEl,charSet.length);charsEl.textContent='';
+  for(const c of C){const w=document.createElement('div');w.className='who';const n=document.createElement('span');n.textContent=c.name+'（'+c.role+'）';
+   const r=document.createElement('button');r.type='button';r.textContent='元に戻す';const t=document.createElement('textarea');t.id='p-'+c.id;t.value=charSet.chars[c.id]||charSet.defaults[c.id];
+   r.addEventListener('click',()=>{t.value=charSet.defaults[c.id]});w.append(n,r);charsEl.append(w,t)}
+ }catch(e){charsEl.textContent='読み込めませんでした：'+e.message}}
+document.getElementById('saveChars').addEventListener('click',async e=>{if(!live())return;const btn=e.currentTarget;const chars={};C.forEach(c=>{const t=document.getElementById('p-'+c.id);if(t)chars[c.id]=t.value});
+ btn.textContent='保存中…';try{charSet=await api('/chars',{chars,strength:segGet(strEl)||'mid',length:segGet(lenEl)||'mid'});btn.textContent='保存しました';sysRaw('キャラの性格を変更しました。次の発言から反映されます。')}catch(err){btn.textContent='保存できませんでした'}
+ setTimeout(()=>{btn.textContent='性格を保存'},2000)});
 const logsEl=document.getElementById('logs');
 const fmtDate=t=>{const d=new Date(t);return (d.getMonth()+1)+'/'+d.getDate()+' '+d.getHours()+':'+String(d.getMinutes()).padStart(2,'0')};
 const modeName={meet:'会議',eval:'評価',wacha:'わちゃ'};

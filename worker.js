@@ -65,6 +65,7 @@ export default {
       if (path === '/speak') return json(await speak(env, body));
       if (path === '/page') return json(await readPage(body.url));
       if (path === '/end') return json(await endSession(env, body));
+      if (path === '/chars') return json(await charSettings(env, body));
       if (path === '/logs') return json({ logs: (await env.MEMORY.get('logs', 'json')) || [] });
       if (path === '/log') return json((await env.MEMORY.get('log:' + safeId(body.id), 'json')) || { msgs: [] });
       if (path === '/save') return json(await saveLog(env, body));
@@ -82,6 +83,36 @@ async function getState(env) {
   s.memo = s.memo || '';
   s.recent = s.recent || [];
   return s;
+}
+
+// ===== キャラの性格（アプリの設定画面から変えられる） =====
+const STRENGTH = {
+  low: '【話し方】キャラ付けは控えめに。語尾のクセ・大げさな表現・絵文字的なノリは使わず、落ち着いて要点だけ話す。',
+  mid: '',
+  high: '【話し方】キャラを全開に。口調や性格をはっきり出して、にぎやかに話す。',
+};
+const LENGTH = { short: 0.5, mid: 1, long: 1.6 };
+async function getSettings(env) {
+  const s = (await env.MEMORY.get('settings', 'json')) || {};
+  return { chars: s.chars || {}, strength: s.strength || 'mid', length: s.length || 'mid' };
+}
+// body が空なら読み出し、chars などがあれば保存
+async function charSettings(env, body = {}) {
+  const cur = await getSettings(env);
+  if (body.chars || body.strength || body.length) {
+    const chars = {};
+    for (const id of Object.keys(CHARS)) {
+      const v = String((body.chars || {})[id] || '').trim().slice(0, 600);
+      if (v && v !== CHARS[id].persona) chars[id] = v;
+    }
+    cur.chars = chars;
+    if (STRENGTH[body.strength] !== undefined) cur.strength = body.strength;
+    if (LENGTH[body.length]) cur.length = body.length;
+    await env.MEMORY.put('settings', JSON.stringify(cur));
+  }
+  const defaults = {};
+  for (const [id, c] of Object.entries(CHARS)) defaults[id] = c.persona;
+  return { chars: cur.chars, defaults, strength: cur.strength, length: cur.length };
 }
 
 // ===== 会議の記録 =====
@@ -162,7 +193,8 @@ const LABEL = new RegExp('^\\s*(\\*\\*)?(' + Object.values(CHARS).map(c => c.nam
 async function speak(env, { who, mode = 'meet', round = 1, final = false, transcript = [], image = '', page = null }) {
   const c = CHARS[who];
   if (!c) throw new Error('キャラが見つかりません');
-  const st = await getState(env);
+  const [st, set] = await Promise.all([getState(env), getSettings(env)]);
+  const persona = set.chars[who] || c.persona;
   const others = Object.values(CHARS).map(x => x.name).join('、');
   const serious = mode !== 'wacha';
 
@@ -183,9 +215,11 @@ async function speak(env, { who, mode = 'meet', round = 1, final = false, transc
     task = 'ここは「会議モード」。議題について、あなたの担当「' + c.angle + '」の視点から具体的な意見を出す。前の人の意見に賛成・反対・補足があれば名前を出して触れる。';
   }
 
-  const len = !serious ? '2〜3文・120字以内' : final ? '450字以内' : '200字以内';
+  const k = LENGTH[set.length] || 1;
+  const len = !serious ? Math.round(120 * k) + '字以内' : (final ? Math.round(450 * k) : Math.round(200 * k)) + '字以内';
   const sys = [
-    c.persona,
+    persona,
+    STRENGTH[set.strength] || '',
     '会議室のメンバー：' + others + '。話し相手は' + USER + '。アキトを「社長」とは呼ばない。',
     serious ? HONEST : '',
     st.memo ? '【アキトについて覚えていること】\n' + st.memo : '',
