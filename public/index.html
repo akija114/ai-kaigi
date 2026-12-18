@@ -50,6 +50,10 @@ h1 small{display:block;font-size:12px;font-weight:500;color:var(--dim);margin-to
 .logs button{display:flex;justify-content:space-between;gap:10px;text-align:left;border:0;border-radius:12px;background:#0000003a;padding:10px 12px;min-height:44px;cursor:pointer}
 .logs button.cur{outline:2px solid var(--acc)}
 .logs small{color:var(--dim);flex:none}
+.chars .ref{display:flex;gap:6px;margin-top:6px}
+.chars .ref input{flex:1;padding:8px 10px}
+.chars .ref button{flex:none;border:0;border-radius:12px;background:var(--card);font-weight:800;padding:0 12px;min-height:44px;cursor:pointer}
+.chars .note{font-size:13px;color:var(--dim);margin-top:4px;min-height:1em}
 .chars textarea{width:100%;min-height:84px;height:auto;resize:vertical;font-size:15px;margin-top:4px}
 .chars .who{display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-weight:800}
 .chars .who button{border:0;background:none;color:var(--dim);font-size:13px;min-height:36px;cursor:pointer;text-decoration:underline}
@@ -327,7 +331,14 @@ async function loadChars(){if(!live()){charsEl.textContent='';return}
  try{charSet=await api('/chars',{});segSet(strEl,charSet.strength);segSet(lenEl,charSet.length);charsEl.textContent='';
   for(const c of C){const w=document.createElement('div');w.className='who';const n=document.createElement('span');n.textContent=c.name+'（'+c.role+'）';
    const r=document.createElement('button');r.type='button';r.textContent='元に戻す';const t=document.createElement('textarea');t.id='p-'+c.id;t.value=charSet.chars[c.id]||charSet.defaults[c.id];
-   r.addEventListener('click',()=>{t.value=charSet.defaults[c.id]});w.append(n,r);charsEl.append(w,t)}
+   r.addEventListener('click',()=>{t.value=charSet.defaults[c.id]});w.append(n,r);
+   const ref=document.createElement('div');ref.className='ref';const inp=document.createElement('input');inp.placeholder='モデルにするキャラ（アニメ・映画など）';inp.setAttribute('aria-label',c.name+'のモデルにするキャラクター');
+   const go=document.createElement('button');go.type='button';go.textContent='調べて反映';const note=document.createElement('div');note.className='note';
+   go.addEventListener('click',async()=>{const qv=inp.value.trim();if(!qv){note.textContent='キャラクター名を入れてください（作品名も入れると正確になります）';return}
+    go.disabled=true;note.textContent='Geminiが「'+qv+'」を調べています…（10〜30秒）';
+    try{const d=await api('/research',{who:c.id,query:qv});t.value=d.persona;note.textContent='調べて作りました。内容を確認して、気に入ったら下の「性格を保存」を押してください。'+(d.cost?'（約'+Math.max(0.1,d.cost*157).toFixed(1)+'円）':'')}
+    catch(err){note.textContent='作れませんでした：'+err.message}finally{go.disabled=false}});
+   ref.append(inp,go);charsEl.append(w,ref,note,t)}
  }catch(e){charsEl.textContent='読み込めませんでした：'+e.message}}
 document.getElementById('saveChars').addEventListener('click',async e=>{if(!live())return;const btn=e.currentTarget;const chars={};C.forEach(c=>{const t=document.getElementById('p-'+c.id);if(t)chars[c.id]=t.value});
  btn.textContent='保存中…';try{charSet=await api('/chars',{chars,strength:segGet(strEl)||'mid',length:segGet(lenEl)||'mid'});btn.textContent='保存しました';sysRaw('キャラの性格を変更しました。次の発言から反映されます。')}catch(err){btn.textContent='保存できませんでした'}

@@ -66,6 +66,7 @@ export default {
       if (path === '/page') return json(await readPage(body.url));
       if (path === '/end') return json(await endSession(env, body));
       if (path === '/chars') return json(await charSettings(env, body));
+      if (path === '/research') return json(await research(env, body));
       if (path === '/logs') return json({ logs: (await env.MEMORY.get('logs', 'json')) || [] });
       if (path === '/log') return json((await env.MEMORY.get('log:' + safeId(body.id), 'json')) || { msgs: [] });
       if (path === '/save') return json(await saveLog(env, body));
@@ -113,6 +114,26 @@ async function charSettings(env, body = {}) {
   const defaults = {};
   for (const [id, c] of Object.entries(CHARS)) defaults[id] = c.persona;
   return { chars: cur.chars, defaults, strength: cur.strength, length: cur.length };
+}
+
+// アニメ・映画などのキャラクターを調べて、性格設定の文を作る（Geminiがネット検索する）
+async function research(env, { who, query }) {
+  const c = CHARS[who];
+  if (!c) throw new Error('キャラが見つかりません');
+  query = String(query || '').trim().slice(0, 60);
+  if (!query) throw new Error('モデルにするキャラクター名を入れてください');
+  const sys = [
+    'あなたはキャラクター設定の担当。Web検索の結果を使って、作品に登場する「' + query + '」というキャラクターを調べ、AI会議室のメンバー「' + c.name + '」に使う性格設定の文を書く。',
+    '含めること：性格、話し方（一人称・語尾・よく使う言い回しを短く2〜3個）、価値観、過去や背景（簡潔に）、他人への接し方。',
+    '書き方：最初は「あなたは「' + c.name + '」。' + query + '（作品名）のような〜」で始め、AIへの指示として二人称で書く。400字以内。作中のセリフを長く引用しない。性的な要素は入れない。',
+    'この会議での担当「' + c.angle + '」は変えずに、その役目をこのキャラらしくこなす、と最後に一文入れる。',
+    '実在の人物（俳優・タレント・政治家など）の場合や、該当するキャラクターが見つからない場合は、設定文を書かずに「ERROR:」で始まる短い理由だけを書く。',
+    '設定文以外の前置きや説明は書かない。',
+  ].join('\n');
+  const res = await ask(env, MODELS.gem, [{ role: 'system', content: sys }, { role: 'user', content: query + ' を調べて、設定文を作って。' }], { web: true, maxTokens: 2000 });
+  const text = res.text.replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '$1').replace(/\*\*/g, '').replace(/^#+\s*/gm, '').trim();
+  if (!text || /^ERROR[:：]/.test(text)) throw new Error((text || 'ERROR:うまく調べられませんでした').replace(/^ERROR[:：]\s*/, ''));
+  return { persona: text.slice(0, 600), cost: res.cost };
 }
 
 // ===== 会議の記録 =====
