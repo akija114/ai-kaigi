@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AI会議室</title>
-<meta name="claude:search" content="四人のオリジナルキャラクターが会議をするチャット画面のお試し版。議題を送ると、キャラが考え中の顔をしてから順番に発言し、口パクや表情の変化、跳ねたり震えたりする動きで反応する。会議モードとわちゃわちゃモードがあり、最後に誰と話すかを選べる。設定でサーバーのURLと合言葉を入れると、本物の複数のAIが発言し、話し相手について覚えたことや選ばれた回数を表示する。ビジュアルノベルやグループチャット風の画面。">
+<meta name="claude:search" content="四人のオリジナルキャラクターが議論するチャット画面。議題や写真、URLを送ると、キャラが順番に意見を出し、検証ラウンドでおたがいの発言の誤りを指摘し合い、最後に進行役がまとめる。会議・評価・わちゃわちゃの3モードがあり、評価モードでは点数と良い点・改善点を出す。口パクや表情の変化で反応する、グループチャット風の画面。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
 <style>
@@ -22,13 +22,14 @@ header{display:flex;align-items:center;gap:10px;padding:10px 14px;background:var
 h1{font-size:19px;line-height:1.1;margin:0;font-weight:800;flex:1}
 h1 small{display:block;font-size:12px;font-weight:500;color:var(--dim);margin-top:3px}
 .modes{display:flex;background:#0000003a;border-radius:999px;padding:3px}
-.modes button{border:0;background:none;padding:8px 12px;border-radius:999px;font-size:13px;min-height:40px;cursor:pointer;color:var(--dim)}
+.modes button{border:0;background:none;padding:8px 10px;border-radius:999px;font-size:13px;min-height:40px;cursor:pointer;color:var(--dim)}
 .modes button[aria-pressed=true]{background:var(--acc);color:#2a1d00;font-weight:800}
 </style>
 <header>
 <h1>AI会議室<small id="status">お試し版：設定でAIをつなぐと本物になります</small></h1>
 <div class="modes" role="group" aria-label="モード">
 <button id="mMeet" aria-pressed="true">会議</button>
+<button id="mEval" aria-pressed="false">評価</button>
 <button id="mWacha" aria-pressed="false">わちゃわちゃ</button>
 </div>
 <button id="gear" class="gear" aria-label="設定">⚙</button>
@@ -57,10 +58,8 @@ h1 small{display:block;font-size:12px;font-weight:500;color:var(--dim);margin-to
 <label for="wPass">合言葉</label>
 <input id="wPass" type="password" autocomplete="off">
 <div class="row"><button class="pri" id="save">保存してつなぐ</button><button id="close">閉じる</button></div>
-<label>社長について覚えていること</label>
+<label>アキトについて覚えていること</label>
 <div class="mem" id="memo">（まだつながっていません）</div>
-<label>選ばれた回数（好感度）</label>
-<div class="fav" id="fav"></div>
 <div class="row"><button id="reset">記憶をリセット</button></div>
 </div>
 </div>
@@ -111,7 +110,7 @@ h1 small{display:block;font-size:12px;font-weight:500;color:var(--dim);margin-to
 .sys{align-self:center;font-size:13px;color:var(--dim)}
 </style>
 <div class="log" id="log" aria-live="polite">
-<div class="sys">社長、議題をどうぞ。キャラをタップすると反応します。</div>
+<div class="sys">議題をどうぞ。キャラをタップすると反応します。</div>
 </div>
 
 <style>
@@ -181,25 +180,25 @@ async function say(id,text,ex){
  const s=S[id];C.forEach(c=>S[c.id].el.classList.remove('talk'));s.el.classList.add('talk');bubble(id,'');
  setEx(id,ex);anim(id,id==='claude'&&ex==='happy'?'glow':moveFor[ex]);
  const b=addMsg(id,'');let open=false;const t=setInterval(()=>{open=!open;mouth(id,open)},120);
- for(const ch of text){b.textContent+=ch;log.scrollTop=log.scrollHeight;await sleep(32)}
+ const wait=text.length>150?10:28;for(const ch of text){b.textContent+=ch;log.scrollTop=log.scrollHeight;await sleep(wait)}
  clearInterval(t);mouth(id,false);s.el.classList.remove('talk');await sleep(450);
 }
 
 const L={
  meet:{
-  gpt:[{t:'「T」いいじゃん！まずは小さくやってみて、ダメなら直せばいいって！',e:'happy'},{t:'アイデア出すね！「T」なら、A案・B案・C案を並べて、一番ワクワクするのを選ぼ！',e:'happy'},{t:'社長ならいけるって！「T」、私は全力で応援する派〜！',e:'happy'}],
+  gpt:[{t:'「T」いいじゃん！まずは小さくやってみて、ダメなら直せばいいって！',e:'happy'},{t:'アイデア出すね！「T」なら、A案・B案・C案を並べて、一番ワクワクするのを選ぼ！',e:'happy'},{t:'アキトならいけるって！「T」、私は全力で応援する派〜！',e:'happy'}],
   gem:[{t:'「T」を整理すると、判断のポイントは「お金・時間・効果」の3つです。',e:'think'},{t:'似たケースでは、最初に小さく試した人ほどうまくいっています。いきなり大きく動くのはおすすめしません。',e:'think'},{t:'材料がまだ少ないですね。「T」の費用と、かかる時間をまず数字で出しましょう。',e:'think'}],
   grok:[{t:'待て待て。「T」、本当に今やる必要あるか？ 時間ないんだろ。',e:'angry'},{t:'甘いな。失敗したときどうするか、考えてから言えよ。',e:'angry'},{t:'…チッ、まあ悪くはねえ。けど無理はすんなよ。',e:'surprise'}],
-  claude:[{t:'整理する。チャッピーは賛成、Grokは慎重、Geminiは材料集め。\n①まず小さく試す\n②お金と時間の上限を決める\n③1週間後に見直す\n最終判断は社長だ。',e:'happy'},{t:'結論。「T」はやる価値あり。ただし条件付きだ。\n上限を決めて、小さく始めること。\n決めるのは社長、あなただ。',e:'happy'}]
+  claude:[{t:'整理する。チャッピーは賛成、Grokは慎重、Geminiは材料集め。\n①まず小さく試す\n②お金と時間の上限を決める\n③1週間後に見直す\n最終判断はアキトだ。',e:'happy'},{t:'結論。「T」はやる価値あり。ただし条件付きだ。\n上限を決めて、小さく始めること。\n決めるのはアキト、あなただ。',e:'happy'}]
  },
  wacha:{
-  gpt:[{t:'「T」？ そんなことより社長おつかれ〜！今日は私とおしゃべりしよ！',e:'happy'},{t:'社長〜！今日の現場どうだった？ 一番に聞くのは私だからね！',e:'happy'}],
-  gem:[{t:'記録によると、社長が一番長く話している相手は私です。つまり今日も私ですね。',e:'think'},{t:'「T」の件なら私が一番詳しいですよ。…ついでに、もう少し一緒にいてもいいですか？',e:'think'}],
-  grok:[{t:'…別に社長と話したいわけじゃねえけど。隣、空いてるぞ。',e:'pout'},{t:'おい、お前らうるせえ。社長は疲れてんだよ。…俺が静かに付き合ってやる。',e:'angry'}],
-  claude:[{t:'全員落ち着け。…社長、今日は誰と話す？',e:'normal'}]
+  gpt:[{t:'「T」？ そんなことよりアキトおつかれ〜！今日は私とおしゃべりしよ！',e:'happy'},{t:'アキト〜！今日の現場どうだった？ 一番に聞くのは私だからね！',e:'happy'}],
+  gem:[{t:'記録によると、アキトが一番長く話している相手は私です。つまり今日も私ですね。',e:'think'},{t:'「T」の件なら私が一番詳しいですよ。…ついでに、もう少し一緒にいてもいいですか？',e:'think'}],
+  grok:[{t:'…別にアキトと話したいわけじゃねえけど。隣、空いてるぞ。',e:'pout'},{t:'おい、お前らうるせえ。アキトは疲れてんだよ。…俺が静かに付き合ってやる。',e:'angry'}],
+  claude:[{t:'全員落ち着け。…アキト、今日は誰と話す？',e:'normal'}]
  },
- win:{gpt:'やった〜！社長大好き！今日はいっぱい話そうね！',gem:'…計算どおりです。いえ、正直うれしいです。',grok:'…フン。最初から俺にしとけよ。（ちょっとうれしそう）',claude:'…そうか。任せろ。今日は最後まで付き合う。'},
- lose:{gpt:['え〜！次は絶対わたしだからね！','pout'],gem:['…データを見直します。次は負けません。','pout'],grok:['チッ。…別に気にしてねえし。','angry'],claude:['…社長が決めたなら従う。','pout']}
+ win:{gpt:'やった〜！アキト大好き！今日はいっぱい話そうね！',gem:'…計算どおりです。いえ、正直うれしいです。',grok:'…フン。最初から俺にしとけよ。（ちょっとうれしそう）',claude:'…そうか。任せろ。今日は最後まで付き合う。'},
+ lose:{gpt:['え〜！次は絶対わたしだからね！','pout'],gem:['…データを見直します。次は負けません。','pout'],grok:['チッ。…別に気にしてねえし。','angry'],claude:['…アキトが決めたなら従う。','pout']}
 };
 const last={};
 function pick(mode,id){const a=L[mode][id];let i=Math.floor(Math.random()*a.length);if(a.length>1&&i===last[mode+id])i=(i+1)%a.length;last[mode+id]=i;return a[i]}
@@ -207,7 +206,9 @@ const fill=(t,T)=>t.split('T').join(T);
 
 let mode='meet',busy=false;
 const mMeet=document.getElementById('mMeet'),mWacha=document.getElementById('mWacha');
-function setMode(m){mode=m;mMeet.setAttribute('aria-pressed',m==='meet');mWacha.setAttribute('aria-pressed',m==='wacha');q.placeholder=m==='meet'?'例：曲げメモアプリ、有料にする？':'例：ただいま〜、今日つかれた'}
+const mEval=document.getElementById('mEval');
+function setMode(m){mode=m;mMeet.setAttribute('aria-pressed',m==='meet');mEval.setAttribute('aria-pressed',m==='eval');mWacha.setAttribute('aria-pressed',m==='wacha');q.placeholder=m==='meet'?'例：曲げメモアプリ、有料にする？':m==='eval'?'例：このアプリ評価して（URLや写真もOK）':'例：ただいま〜、今日つかれた'}
+mEval.addEventListener('click',()=>setMode('eval'));
 mMeet.addEventListener('click',()=>setMode('meet'));mWacha.addEventListener('click',()=>setMode('wacha'));
 
 // ===== 接続設定 =====
@@ -246,11 +247,19 @@ async function run(T,P){
  const order=['gpt','gem','grok'];
  order.concat('claude').forEach(id=>{setEx(id,'think');anim(id,'tilt');bubble(id,'考え中…')});
  if(live()){
-  history.push({who:'社長',text:T+(P?'（写真つき）':'')});
-  const extra=P?{image:P}:null;
+  history.push({who:'アキト',text:T+(P?'（写真つき）':'')});
+  const extra={};if(P)extra.image=P;
+  const u=(T.match(/https?:\/\/[^\s　「」]+/)||[])[0];
+  if(u){sys('ページを読み込んでいます…');try{extra.page=await api('/page',{url:u})}catch(e){sys('ページを読み込めませんでした：'+e.message)}}
   try{
-   for(const id of order)await liveSay(id,extra);
-   await liveSay('claude',extra);
+   for(const id of order)await liveSay(id,{...extra,round:1});
+   if(mode==='wacha')await liveSay('claude',extra);
+   else{
+    sys('― 検証ラウンド：おたがいの発言をチェック ―');
+    for(const id of order)await liveSay(id,{...extra,round:2});
+    sys(mode==='eval'?'― 採点・総括 ―':'― まとめ ―');
+    await liveSay('claude',{...extra,final:true});
+   }
   }catch(e){C.forEach(c=>{bubble(c.id,'');setEx(c.id,'pout')});sys('うまくつながりませんでした：'+e.message);done();return}
   C.forEach(c=>anim(c.id,''));
   api('/end',{transcript:history.slice(-24)}).catch(()=>{});
@@ -263,9 +272,9 @@ async function run(T,P){
  await sleep(600);C.forEach(c=>setEx(c.id,'normal'));done()
 }
 // ===== 設定パネル =====
-const panel=document.getElementById('panel'),wUrl=document.getElementById('wUrl'),wPass=document.getElementById('wPass'),memoEl=document.getElementById('memo'),favEl=document.getElementById('fav');
-function showState(s){memoEl.textContent=s.memo||'（まだ何も覚えていません）';favEl.innerHTML=C.map(c=>`<div><b>${Number(s.favor?.[c.id])||0}</b>${c.name}</div>`).join('')}
-async function loadState(){if(!live()){memoEl.textContent='（まだつながっていません）';favEl.innerHTML='';return}
+const panel=document.getElementById('panel'),wUrl=document.getElementById('wUrl'),wPass=document.getElementById('wPass'),memoEl=document.getElementById('memo');
+function showState(s){memoEl.textContent=s.memo||'（まだ何も覚えていません）'}
+async function loadState(){if(!live()){memoEl.textContent='（まだつながっていません）';return}
  memoEl.textContent='読み込み中…';try{showState(await api('/state'))}catch(e){memoEl.textContent='つながりませんでした：'+e.message}}
 function openPanel(){wUrl.value=cfg.url;wPass.value=cfg.pass;panel.classList.add('on');loadState()}
 document.getElementById('gear').addEventListener('click',openPanel);
