@@ -9,7 +9,7 @@ const MODELS = {
   claude: '~anthropic/claude-haiku-latest',
   gpt: '~openai/gpt-mini-latest',
   gem: '~google/gemini-flash-latest',
-  grok: '~x-ai/grok-latest',
+  grok: 'x-ai/grok-4.1-fast', // 安くて速い版（最上位版は '~x-ai/grok-latest'）
 };
 
 // ===== キャラ設定（口調や性格はここを書き換え） =====
@@ -35,6 +35,9 @@ const CHARS = {
     angle: '弱点・リスク・ダメな点の洗い出し',
   },
 };
+
+// 安い版が使えなかったときの予備
+const FALLBACK = { grok: '~x-ai/grok-latest' };
 
 const EMOS = ['happy', 'think', 'angry', 'surprise', 'pout', 'normal'];
 
@@ -78,6 +81,7 @@ async function getState(env) {
 
 async function ask(env, model, messages, opts = {}) {
   const maxTokens = opts.maxTokens || 1500;
+  let cost = 0; // 料金（ドル）
   // 考えすぎて返事が空になるAI（Geminiなど）対策：思考は少なめ、足りなければ上限を増やしてもう一度
   for (const limit of [maxTokens, 4000]) {
     const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
@@ -88,18 +92,19 @@ async function ask(env, model, messages, opts = {}) {
         'X-Title': 'AI Kaigi',
       },
       body: JSON.stringify(Object.assign(
-        { model, messages, max_tokens: limit, temperature: 0.8, reasoning: { effort: 'low', exclude: true } },
-        opts.web ? { plugins: [{ id: 'web', max_results: 3 }] } : {}
+        { model, messages, max_tokens: limit, temperature: 0.8, reasoning: { effort: 'low', exclude: true }, usage: { include: true } },
+        opts.web ? { plugins: [{ id: 'web', max_results: 2 }] } : {}
       )),
     });
     const d = await r.json();
     if (!r.ok || d.error) throw new Error((d.error && d.error.message) || 'AIの呼び出しに失敗しました（' + r.status + '）');
+    cost += Number(d.usage && d.usage.cost) || 0;
     let c = d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content;
     if (Array.isArray(c)) c = c.map(p => (typeof p === 'string' ? p : p.text || '')).join('');
     c = (c || '').trim();
-    if (c) return c;
+    if (c) return { text: c, cost };
   }
-  return '';
+  return { text: '', cost };
 }
 
 // アキトが送ったURLのページを読み込む（アプリの評価用）
@@ -117,7 +122,7 @@ async function readPage(url) {
     .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 12000);
+    .slice(0, 8000);
   return { url, title, text };
 }
 
@@ -140,10 +145,10 @@ async function speak(env, { who, mode = 'meet', round = 1, final = false, transc
       : 'ここは「わちゃわちゃモード」。気楽な雑談。アキトと仲良くしたい気持ちを前に出し、ほかのメンバーに張り合ったりツッコんだりしていい。健全な範囲で、性的な表現はしない。';
   } else if (final) {
     task = mode === 'eval'
-      ? 'あなたは進行役。検証ラウンドまで全部ふまえて、次の形で公平に採点・総括する。\n総合点：〇〇/100点\n良い点：①②③\n改善点：①②③（優先度の高い順）\n売れるか：どんな人に、いくらくらいで、どう売るか\n誤りだった主張：誰の何が間違いだったか（なければ「なし」）\n良い点は遠慮なく褒め、ダメな点ははっきり言う。お世辞で点を盛らない。'
-      : 'あなたは進行役。検証ラウンドまで全部ふまえて、次の形で整理する。\n結論：\n正しかった主張／誤りだった主張：誰の何が正しく、誰の何が間違いだったか\nまだ確かめられていない点：\n公平に、遠慮なく。';
+      ? 'あなたは進行役。ここまでの全員の発言（検証ラウンドがあればそれも）をふまえて、次の形で公平に採点・総括する。\n総合点：〇〇/100点\n良い点：①②③\n改善点：①②③（優先度の高い順）\n売れるか：どんな人に、いくらくらいで、どう売るか\n誤りだった主張：誰の何が間違いだったか（なければ「なし」）\n良い点は遠慮なく褒め、ダメな点ははっきり言う。お世辞で点を盛らない。'
+      : 'あなたは進行役。ここまでの全員の発言（検証ラウンドがあればそれも）をふまえて、次の形で整理する。\n結論：\n正しかった主張／誤りだった主張：誰の何が正しく、誰の何が間違いだったか\nまだ確かめられていない点：\n公平に、遠慮なく。';
   } else if (round >= 2) {
-    task = '今は「検証ラウンド」。ここまでの他のメンバーの発言を疑ってかかり、事実の誤り・根拠のない断定・調べ不足を名指しで指摘して、正しい情報を示す（遠慮なく論破してよい）。Web検索の結果も使ってよい。正しい指摘には「それは正しい」と認め、自分の前の発言に誤りがあれば素直に訂正する。指摘することがなければ、一番大事な補足を1つ言う。';
+    task = '今は「検証ラウンド」。ここまでの他のメンバーの発言を疑ってかかり、事実の誤り・根拠のない断定・調べ不足を名指しで指摘して、正しい情報を示す（遠慮なく論破してよい）。Geminiは調べた結果を根拠にし、ほかのメンバーは理屈や知識で穴を突く。正しい指摘には「それは正しい」と認め、自分の前の発言に誤りがあれば素直に訂正する。指摘することがなければ、一番大事な補足を1つ言う。';
   } else if (mode === 'eval') {
     task = 'ここは「評価モード」。アキトが見せたもの（アプリ・商品・アイデアなど）を、あなたの担当「' + c.angle + '」の視点で評価する。良い点と改善点を具体的に。売れるかどうか、使いやすさにも触れる。';
   } else {
@@ -156,7 +161,7 @@ async function speak(env, { who, mode = 'meet', round = 1, final = false, transc
     '会議室のメンバー：' + others + '。話し相手は' + USER + '。アキトを「社長」とは呼ばない。',
     serious ? HONEST : '',
     st.memo ? '【アキトについて覚えていること】\n' + st.memo : '',
-    page ? '【アキトが送ったページの中身（' + (page.title || page.url) + '）】\n' + String(page.text || '').slice(0, 12000) : '',
+    page ? '【アキトが送ったページの中身（' + (page.title || page.url) + '）】\n' + String(page.text || '').slice(0, 8000) : '',
     image ? 'アキトが写真を送ってきた。写真に写っているものに具体的に触れる。' : '',
     task,
     '【出力ルール】日本語で' + len + '。最初に気分を ' + EMOS.map(e => '[' + e + ']').join(' ') + ' のどれか1つだけ書き、続けてセリフだけを書く。名前の見出しは書かない。箇条書きは使ってよい。',
@@ -165,26 +170,31 @@ async function speak(env, { who, mode = 'meet', round = 1, final = false, transc
   const log = transcript.slice(-30).map(m => m.who + '：' + m.text).join('\n');
   const user = (log ? 'ここまでの会話：\n' + log + '\n\n' : '') + c.name + 'の番です。';
 
-  // 調べ担当のGeminiは最初から、検証ラウンドは全員がWeb検索できる
-  const web = serious && !final && (who === 'gem' || round >= 2);
+  // 料金を抑えるため、Web検索は調べ担当のGeminiだけ
+  const web = serious && !final && who === 'gem';
   const opts = { web, maxTokens: final ? 2000 : 1500 };
-  let raw;
+  const callModel = async msgs => {
+    try { return await ask(env, MODELS[who], msgs, opts); }
+    catch (e) { if (FALLBACK[who]) return await ask(env, FALLBACK[who], msgs, opts); throw e; }
+  };
+  let res;
   if (image) {
     try {
-      raw = await ask(env, MODELS[who], [{ role: 'system', content: sys }, { role: 'user', content: [{ type: 'text', text: user }, { type: 'image_url', image_url: { url: image } }] }], opts);
+      res = await callModel([{ role: 'system', content: sys }, { role: 'user', content: [{ type: 'text', text: user }, { type: 'image_url', image_url: { url: image } }] }]);
     } catch (e) {
       // 写真を見られないAIのときは、文字だけで答えてもらう
-      raw = await ask(env, MODELS[who], [{ role: 'system', content: sys + '\n\n（あなたは今回の写真を見られない。見られないことを正直に言ってから話す）' }, { role: 'user', content: user }], opts);
+      res = await callModel([{ role: 'system', content: sys + '\n\n（あなたは今回の写真を見られない。見られないことを正直に言ってから話す）' }, { role: 'user', content: user }]);
     }
   } else {
-    raw = await ask(env, MODELS[who], [{ role: 'system', content: sys }, { role: 'user', content: user }], opts);
+    res = await callModel([{ role: 'system', content: sys }, { role: 'user', content: user }]);
   }
+  const raw = res.text;
   const m = raw.match(/^\s*\[(\w+)\]\s*/);
   const emotion = m && EMOS.includes(m[1].toLowerCase()) ? m[1].toLowerCase() : 'normal';
   let text = (m ? raw.slice(m[0].length) : raw).replace(LABEL, '')
     .replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '$1').replace(/\*\*/g, '').replace(/^#+\s*/gm, '').trim();
   if (!text) text = '……';
-  return { text, emotion };
+  return { text, emotion, cost: res.cost };
 }
 
 // 会話の終わりに記憶を更新
@@ -195,7 +205,7 @@ async function endSession(env, { transcript = [] }) {
     const sys = 'あなたは記録係。アキトについて長く覚えておく価値のある事実だけを、短い箇条書き（各行「- 」で始める、最大12行）で管理する。推測は書かない。アキトが自分で言ったことだけを書く。新しい情報がなければ、既存のメモをそのまま返す。メモ以外は何も書かない。「社長」という呼び方は使わない。';
     const user = '【既存のメモ】\n' + (st.memo || '（なし）') + '\n\n【今回のアキトの発言】\n' + said + '\n\n更新後のメモ：';
     try {
-      const memo = await ask(env, MODELS.claude, [{ role: 'system', content: sys }, { role: 'user', content: user }]);
+      const memo = (await ask(env, MODELS.claude, [{ role: 'system', content: sys }, { role: 'user', content: user }])).text;
       if (memo && memo.length < 1500) st.memo = memo;
     } catch (e) { /* 記憶の更新に失敗しても会話は続ける */ }
   }

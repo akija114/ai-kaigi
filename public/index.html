@@ -121,6 +121,8 @@ textarea:focus{outline:none;border-color:var(--acc)}
 #send:disabled{opacity:.45}
 .cam{flex:none;width:46px;min-height:46px;border-radius:14px;background:#0000003a;border:2px solid #ffffff22;display:grid;place-items:center;cursor:pointer}
 .cam svg{width:24px;height:24px}
+.chk{flex:none;min-height:46px;border-radius:14px;border:2px solid #ffffff22;background:#0000003a;padding:0 10px;font-weight:800;font-size:13px;cursor:pointer;color:var(--dim)}
+.chk[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#2a1d00}
 .pv{display:flex;align-items:center;gap:10px;padding:8px 12px 0;background:var(--room)}
 .pv[hidden]{display:none}
 .pv img{height:64px;border-radius:10px}
@@ -130,6 +132,7 @@ textarea:focus{outline:none;border-color:var(--acc)}
 <div class="pv" id="pv" hidden><img alt="送る写真"><button type="button" id="pvx">写真をやめる</button></div>
 <form id="f">
 <label class="cam" aria-label="写真を送る"><input type="file" id="photo" accept="image/*" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></label>
+<button type="button" class="chk" id="chk" aria-pressed="false">検証</button>
 <textarea id="q" placeholder="例：曲げメモアプリ、有料にする？" aria-label="議題"></textarea>
 <button id="send">送信</button>
 </form>
@@ -229,12 +232,16 @@ async function api(path,body){
 }
 function sys(t){const d=document.createElement('div');d.className='sys';d.textContent=t;log.append(d);log.scrollTop=log.scrollHeight}
 
-let history=[];
+let history=[],cost=0;
+const chk=document.getElementById('chk');let check=false;
+try{check=localStorage.getItem('aikaigi-check')==='1'}catch(e){}
+const showChk=()=>chk.setAttribute('aria-pressed',check);showChk();
+chk.addEventListener('click',()=>{check=!check;showChk();try{localStorage.setItem('aikaigi-check',check?'1':'0')}catch(e){}sys(check?'検証ラウンド：オン（おたがいの発言をチェック。少し高く・遅くなります）':'検証ラウンド：オフ（安く・速く）')});
 const nameOf=id=>S[id].c.name;
 async function liveSay(id,extra){
  bubble(id,'考え中…');setEx(id,'think');anim(id,'tilt');
  const r=await api('/speak',Object.assign({who:id,mode,transcript:history},extra||{}));
- bubble(id,'');
+ bubble(id,'');cost+=Number(r.cost)||0;
  const ex=E[r.emotion]?r.emotion:'normal';
  history.push({who:nameOf(id),text:r.text});
  await say(id,r.text,ex);
@@ -248,20 +255,23 @@ async function run(T,P){
  order.concat('claude').forEach(id=>{setEx(id,'think');anim(id,'tilt');bubble(id,'考え中…')});
  if(live()){
   history.push({who:'アキト',text:T+(P?'（写真つき）':'')});
-  const extra={};if(P)extra.image=P;
+  const extra={};if(P)extra.image=P;cost=0;
   const u=(T.match(/https?:\/\/[^\s　「」]+/)||[])[0];
   if(u){sys('ページを読み込んでいます…');try{extra.page=await api('/page',{url:u})}catch(e){sys('ページを読み込めませんでした：'+e.message)}}
   try{
    for(const id of order)await liveSay(id,{...extra,round:1});
    if(mode==='wacha')await liveSay('claude',extra);
    else{
-    sys('― 検証ラウンド：おたがいの発言をチェック ―');
-    for(const id of order)await liveSay(id,{...extra,round:2});
+    if(check){
+     sys('― 検証ラウンド：おたがいの発言をチェック ―');
+     for(const id of order)await liveSay(id,{...extra,round:2});
+    }
     sys(mode==='eval'?'― 採点・総括 ―':'― まとめ ―');
     await liveSay('claude',{...extra,final:true});
    }
   }catch(e){C.forEach(c=>{bubble(c.id,'');setEx(c.id,'pout')});sys('うまくつながりませんでした：'+e.message);done();return}
   C.forEach(c=>anim(c.id,''));
+  if(cost>0)sys('今回の料金：約'+Math.max(0.1,cost*157).toFixed(1)+'円');
   api('/end',{transcript:history.slice(-24)}).catch(()=>{});
   await sleep(600);C.forEach(c=>setEx(c.id,'normal'));done();return;
  }
