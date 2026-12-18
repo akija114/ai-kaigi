@@ -66,6 +66,7 @@ export default {
       if (path === '/page') return json(await readPage(body.url));
       if (path === '/end') return json(await endSession(env, body));
       if (path === '/chars') return json(await charSettings(env, body));
+      if (path === '/looks') return json(await lookSettings(env, body));
       if (path === '/docs') return json(await docList(env));
       if (path === '/doc/get') return json(await docGet(env, body.id));
       if (path === '/doc/save') return json(await docSave(env, body));
@@ -168,6 +169,26 @@ async function charSettings(env, body = {}) {
 }
 
 // 自分で作るモード（body.modes があれば保存。説明が空なら名前から自動で書く）
+// キャラの見た目（パーツの名前と色だけ。AIは呼ばない）
+async function lookSettings(env, body = {}) {
+  if (body.looks && typeof body.looks === 'object') {
+    const clean = {};
+    for (const id of ['claude', 'gpt', 'gem', 'grok']) {
+      const l = body.looks[id];
+      if (!l || typeof l !== 'object') continue;
+      const o = {};
+      for (const k of ['st', 'hc', 'ey', 'br', 'gl', 'ac', 'sk', 'ck']) {
+        const v = l[k];
+        if (typeof v === 'string' && /^#?[a-z0-9]{1,12}$/i.test(v)) o[k] = v;
+      }
+      clean[id] = o;
+    }
+    await env.MEMORY.put('looks', JSON.stringify(clean));
+    return { looks: clean };
+  }
+  return { looks: (await env.MEMORY.get('looks', 'json')) || {} };
+}
+
 async function modeSettings(env, body = {}) {
   const cur = await getSettings(env);
   if (Array.isArray(body.modes)) {

@@ -79,6 +79,18 @@ h1 small{display:block;font-size:12px;font-weight:500;color:var(--dim);margin-to
 .seg{display:flex;gap:6px;margin-top:4px}
 .seg button{flex:1;border:0;border-radius:10px;min-height:40px;background:#0000003a;font-weight:800;cursor:pointer;color:var(--dim)}
 .seg button[aria-pressed=true]{background:var(--acc);color:#2a1d00}
+.lk-who{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:8px}
+.lk-who button{border:0;border-radius:12px;background:#0000003a;padding:6px 2px;cursor:pointer;font-size:12px;font-weight:800;color:var(--dim);min-height:44px}
+.lk-who button[aria-pressed=true]{outline:2px solid var(--acc);color:var(--ink)}
+.lk-who svg{width:38px;height:38px;display:block;margin:0 auto 2px}
+.lk-pv{display:flex;justify-content:center;margin:10px 0 2px;border-radius:16px;padding:12px;background:radial-gradient(90% 90% at 50% 100%,#4a3a8c 0,#2b2160 60%,#0000 100%)}
+.lk-face{border:0;background:none;padding:0;width:128px;height:128px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.lk-face .av{width:100%}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{border:0;border-radius:999px;min-height:40px;padding:0 12px;background:#0000003a;color:var(--dim);font-weight:800;cursor:pointer;font-size:14px}
+.chips button[aria-pressed=true]{background:var(--acc);color:#2a1d00}
+.chips button.sw{width:40px;padding:0;border:3px solid #ffffff33}
+.chips button.sw[aria-pressed=true]{border-color:#fff;outline:2px solid var(--acc)}
 .fav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:6px;text-align:center;font-size:13px}
 .fav div{background:#0000003a;border-radius:10px;padding:6px 2px}
 .fav b{display:block;font-size:20px;color:var(--acc)}
@@ -101,6 +113,13 @@ h1 small{display:block;font-size:12px;font-weight:500;color:var(--dim);margin-to
 <div class="note2">名前だけでもOK。詳しい説明が空なら、名前から雰囲気を考えて自動で書きます。</div>
 <div class="cmodes" id="cmodes"></div>
 <div class="row"><button id="addMode">＋ モードを追加</button><button class="pri" id="saveModes">モードを保存</button></div>
+<h2 style="margin-top:22px" id="lookSec">キャラの見た目</h2>
+<div class="note2">パーツを選ぶと、下の顔がすぐ変わります。顔をタップすると表情を試せます。</div>
+<div class="lk-who" id="lkWho"></div>
+<div class="lk-pv"><button type="button" class="lk-face" id="lkPv" aria-label="表情を試す"></button></div>
+<div id="lkParts"></div>
+<div class="row"><button id="lkReset">元に戻す</button><button class="pri" id="lkSave">見た目を保存</button></div>
+<div class="note2" id="lkNote"></div>
 <h2 style="margin-top:22px">キャラの性格</h2>
 <label>キャラの濃さ</label>
 <div class="seg" id="strength"><button data-v="low">控えめ</button><button data-v="mid">ふつう</button><button data-v="high">濃いめ</button></div>
@@ -124,9 +143,15 @@ h1 small{display:block;font-size:12px;font-weight:500;color:var(--dim);margin-to
 .stage{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:18px 8px 10px;background:radial-gradient(120% 90% at 50% 110%,#4a3a8c 0,#2b2160 45%,var(--room) 75%);border-bottom:3px solid #0003}
 .stage::after{content:"";position:absolute;left:6%;right:6%;bottom:10px;height:18px;border-radius:50%;background:#0003}
 .seat{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;cursor:pointer;-webkit-tap-highlight-color:transparent;border:0;background:none;padding:0}
-.av{width:min(84px,21vw);aspect-ratio:1;animation:sway 4s ease-in-out infinite;transform-origin:50% 90%}
-.seat:nth-child(2) .av{animation-delay:-1s}.seat:nth-child(3) .av{animation-delay:-2.2s}.seat:nth-child(4) .av{animation-delay:-3.1s}
+.av{width:min(84px,21vw);aspect-ratio:1;animation:breathe var(--bd,3.8s) ease-in-out var(--bdl,0s) infinite;transform-origin:50% 95%}
+.av .re,.av .rx,.av .tk{display:block;width:100%;height:100%;transform-origin:50% 90%}
 .av svg{width:100%;height:100%;display:block;overflow:visible}
+.seat.talk .tk{animation:talk .3s ease-in-out infinite alternate}
+.re.nod{animation:nod .9s ease-in-out}
+.re.tilt2{animation:tiltq 1.3s ease-in-out}
+.re.tilt3{animation:tiltq 1.3s ease-in-out reverse}
+.re.jump{animation:jump .5s ease-out}
+.re.shrink{animation:shrink .8s ease-in-out}
 .nm{font-size:13px;font-weight:800;margin-top:2px}
 .rl{font-size:11px;color:var(--dim)}
 .sb{position:absolute;top:-12px;left:50%;transform:translate(-50%,-6px);background:#fff;color:#2b2160;font-size:12px;font-weight:800;padding:2px 8px;border-radius:10px;white-space:nowrap;opacity:0;transition:.2s;pointer-events:none}
@@ -138,15 +163,20 @@ h1 small{display:block;font-size:12px;font-weight:500;color:var(--dim);margin-to
 .tilt{animation:tilt 1.6s ease-in-out infinite}
 .jolt{animation:jolt .45s ease}
 .glow{animation:glow 1.2s ease-in-out 2}
-.ey{transform-box:fill-box;transform-origin:center;animation:blink 4.2s infinite}
-.seat:nth-child(2) .ey{animation-delay:-1.3s}.seat:nth-child(3) .ey{animation-delay:-2.6s}.seat:nth-child(4) .ey{animation-delay:-.7s}
-@keyframes sway{0%,100%{transform:rotate(-2deg)}50%{transform:rotate(2deg) translateY(-2px)}}
+.ey{transform-box:fill-box;transform-origin:center}
+.ey.bl{animation:blink .17s ease-in-out}
+@keyframes breathe{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-2px) scale(1.012,1.025)}}
+@keyframes talk{from{transform:translateY(0)}to{transform:translateY(-3px) scale(1.02,.99)}}
+@keyframes nod{0%,100%{transform:none}25%{transform:translateY(3px) rotate(1deg) scaleY(.97)}50%{transform:none}70%{transform:translateY(2px) scaleY(.98)}}
+@keyframes tiltq{0%,100%{transform:none}30%,70%{transform:rotate(-10deg) translateX(-2px)}}
+@keyframes jump{0%,100%{transform:none}35%{transform:translateY(-9px) scale(1.06)}}
+@keyframes shrink{0%,100%{transform:none}25%,70%{transform:translateX(-3px) scale(.94)}}
 @keyframes hop{0%,100%{transform:translateY(0)}40%{transform:translateY(-16px) scale(1.04)}}
 @keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
 @keyframes tilt{0%,100%{transform:rotate(0)}50%{transform:rotate(-10deg)}}
 @keyframes jolt{0%{transform:scale(1)}30%{transform:scale(1.15) translateY(-6px) rotate(6deg)}100%{transform:scale(1)}}
 @keyframes glow{0%,100%{filter:drop-shadow(0 0 0 #ffcf4a)}50%{filter:drop-shadow(0 0 16px #ffcf4a)}}
-@keyframes blink{0%,93%,100%{transform:scaleY(1)}95.5%{transform:scaleY(.08)}}
+@keyframes blink{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.08)}}
 </style>
 <div class="stage" id="stage"></div>
 
@@ -196,17 +226,66 @@ textarea:focus{outline:none;border-color:var(--acc)}
 <script>
 {
 const C=[
- {id:'claude',name:'Claude',role:'監督',hair:'#e8774a',shade:'#b9532c',st:'bob'},
- {id:'gpt',name:'チャッピー',role:'ムードメーカー',hair:'#2cc28f',shade:'#1a8a63',st:'twin'},
- {id:'gem',name:'Gemini',role:'参謀',hair:'#5a7dff',shade:'#3450c9',st:'long',gl:1},
- {id:'grok',name:'Grok',role:'ツッコミ',hair:'#a4adbd',shade:'#6d7688',st:'spiky'}
+ {id:'claude',name:'Claude',role:'監督'},
+ {id:'gpt',name:'チャッピー',role:'ムードメーカー'},
+ {id:'gem',name:'Gemini',role:'参謀'},
+ {id:'grok',name:'Grok',role:'ツッコミ'}
 ];
-const back={twin:'<circle cx="15" cy="58" r="13"/><circle cx="85" cy="58" r="13"/><path d="M8 62 Q4 86 16 92 Q14 76 20 66Z M92 62 Q96 86 84 92 Q86 76 80 66Z"/>',long:'<path d="M20 44 Q16 88 30 94 L70 94 Q84 88 80 44Z"/>',bob:'<path d="M19 46 Q17 76 28 80 L72 80 Q83 76 81 46Z"/>',spiky:''};
+// ===== キャラの見た目（パーツはすべてオリジナル） =====
+const OPT={
+ st:{n:'髪型',o:[['bob','ボブ'],['twin','ツイン'],['long','ロング'],['spiky','ツンツン'],['short','ショート'],['pony','ポニー'],['bun','おだんご'],['wavy','ふわふわ'],['side','横わけ']]},
+ hc:{n:'髪の色',col:1,o:[['#e8774a','オレンジ'],['#2cc28f','みどり'],['#5a7dff','あお'],['#a4adbd','ぎん'],['#2b2b3a','くろ'],['#8a5a3c','ちゃいろ'],['#f2c94c','きん'],['#d9485f','あか'],['#ff8fc0','ピンク'],['#9b6bff','むらさき'],['#eef0f6','しろ']]},
+ ey:{n:'目の形',o:[['maru','まる'],['kira','キラキラ'],['hoso','細め'],['tare','たれ目'],['tsuri','つり目']]},
+ br:{n:'眉',o:[['none','なし'],['hoso','細い'],['futo','太い'],['maro','まろ'],['kiri','キリッ']]},
+ gl:{n:'メガネ',o:[['none','なし'],['maru','まる'],['kaku','四角']]},
+ ac:{n:'帽子・飾り',o:[['none','なし'],['cap','キャップ'],['helmet','ヘルメット'],['hachi','はちまき'],['beanie','ニット帽'],['pin','ヘアピン'],['ribbon','リボン'],['band','カチューシャ']]},
+ sk:{n:'肌の色',col:1,o:[['#ffe2cc','ふつう'],['#fff0e6','白め'],['#ffd3b0','うすい小麦'],['#f1c19a','小麦'],['#d9a074','日焼け'],['#a8714e','こい日焼け']]},
+ ck:{n:'ほっぺ',o:[['pink','ピンク'],['orange','オレンジ'],['soba','そばかす'],['none','なし']]}
+};
+const DEF={
+ claude:{st:'bob',hc:'#e8774a',ey:'maru',br:'none',gl:'none',ac:'none',sk:'#ffe2cc',ck:'pink'},
+ gpt:{st:'twin',hc:'#2cc28f',ey:'maru',br:'none',gl:'none',ac:'none',sk:'#ffe2cc',ck:'pink'},
+ gem:{st:'long',hc:'#5a7dff',ey:'maru',br:'none',gl:'maru',ac:'none',sk:'#ffe2cc',ck:'pink'},
+ grok:{st:'spiky',hc:'#a4adbd',ey:'maru',br:'none',gl:'none',ac:'none',sk:'#ffe2cc',ck:'pink'}
+};
+const SHD={'#e8774a':'#b9532c','#2cc28f':'#1a8a63','#5a7dff':'#3450c9','#a4adbd':'#6d7688','#2b2b3a':'#15151e','#eef0f6':'#b4b9c8'};
+const shade=h=>SHD[h]||'#'+[1,3,5].map(i=>Math.round(parseInt(h.slice(i,i+2),16)*.7).toString(16).padStart(2,'0')).join('');
+let looks={};try{looks=JSON.parse(localStorage.getItem('aikaigi-looks'))||{}}catch(e){}
+const okv=(k,v)=>OPT[k].o.some(o=>o[0]===v);
+function look(id,src){const s=((src||looks)||{})[id]||{},o={...DEF[id]};for(const k in OPT)if(okv(k,s[k]))o[k]=s[k];return o}
+const EYE={
+ maru:'<ellipse cx="39" cy="53" rx="3.6" ry="5"/><ellipse cx="61" cy="53" rx="3.6" ry="5"/>',
+ kira:'<ellipse cx="39" cy="53" rx="4.4" ry="6"/><ellipse cx="61" cy="53" rx="4.4" ry="6"/><circle cx="40.4" cy="50.6" r="1.6" fill="#fff"/><circle cx="62.4" cy="50.6" r="1.6" fill="#fff"/><circle cx="37.8" cy="55.6" r=".8" fill="#fff"/><circle cx="59.8" cy="55.6" r=".8" fill="#fff"/>',
+ hoso:'<path d="M34 53 Q39 50 44 53 M56 53 Q61 50 66 53" fill="none" stroke="#2a2230" stroke-width="3" stroke-linecap="round"/>',
+ tare:'<ellipse cx="39" cy="54" rx="3.4" ry="4.4"/><ellipse cx="61" cy="54" rx="3.4" ry="4.4"/><path d="M33 52 Q37 47 45 49 M55 49 Q63 47 67 52" fill="none" stroke="#2a2230" stroke-width="2.4" stroke-linecap="round"/>',
+ tsuri:'<ellipse cx="39" cy="54" rx="3.4" ry="4.4"/><ellipse cx="61" cy="54" rx="3.4" ry="4.4"/><path d="M33 48 Q38 47 45 51 M55 51 Q62 47 67 48" fill="none" stroke="#2a2230" stroke-width="2.4" stroke-linecap="round"/>'
+};
+const BR={none:'',hoso:'M34 45 Q39 43 44 45 M56 45 Q61 43 66 45',futo:'M33 45 Q39 42 45 45 M55 45 Q61 42 67 45',maro:'M37 44 L41 44 M59 44 L63 44',kiri:'M33 45 L45 43 M55 43 L67 45'};
+const BW={hoso:2.2,futo:4.6,maro:4.4,kiri:3.2};
+const CK={pink:'<ellipse cx="32" cy="64" rx="5" ry="3" fill="#ff9fb0" opacity=".7"/><ellipse cx="68" cy="64" rx="5" ry="3" fill="#ff9fb0" opacity=".7"/>',
+ orange:'<ellipse cx="32" cy="64" rx="5" ry="3" fill="#ffad7a" opacity=".75"/><ellipse cx="68" cy="64" rx="5" ry="3" fill="#ffad7a" opacity=".75"/>',
+ soba:'<g fill="#b9774f" opacity=".6"><circle cx="29" cy="62" r="1"/><circle cx="33" cy="64" r="1"/><circle cx="30" cy="66" r="1"/><circle cx="71" cy="62" r="1"/><circle cx="67" cy="64" r="1"/><circle cx="70" cy="66" r="1"/></g>',none:''};
+const GL=(k,c)=>k==='maru'?`<g fill="none" stroke="${c}" stroke-width="2.2"><circle cx="39" cy="53" r="8.5"/><circle cx="61" cy="53" r="8.5"/><path d="M47.5 53 L52.5 53"/></g>`:k==='kaku'?`<g fill="none" stroke="${c}" stroke-width="2.2"><rect x="30.5" y="46.5" width="17" height="13" rx="3"/><rect x="52.5" y="46.5" width="17" height="13" rx="3"/><path d="M47.5 52 L52.5 52"/></g>`:'';
+const AC={none:'',
+ cap:'<path d="M19 40 Q19 11 50 11 Q81 11 81 40Z" fill="#3a6fd8"/><path d="M14 40 Q50 31 86 40 Q50 48 14 40Z" fill="#2c56ad"/><circle cx="50" cy="12" r="2.5" fill="#2c56ad"/>',
+ helmet:'<path d="M16 38 Q16 6 50 6 Q84 6 84 38Z" fill="#ffd23f"/><path d="M46 7 Q50 6 54 7 L54 37 L46 37Z" fill="#f2bd00"/><path d="M11 38 Q50 30 89 38 Q50 45 11 38Z" fill="#e6b000"/><path d="M28 20h5v3h3v5h-3v3h-5v-3h-3v-5h3z" fill="#2cae5a"/>',
+ hachi:'<path d="M19 37 Q50 29 81 37 L81 44 Q50 36 19 44Z" fill="#fff" stroke="#d7d7e2" stroke-width="1"/><path d="M80 39 L91 33 L89 42Z M80 41 L90 48 L82 49Z" fill="#fff" stroke="#d7d7e2" stroke-width="1"/>',
+ beanie:'<path d="M18 40 Q18 8 50 8 Q82 8 82 40Z" fill="#7a5cff"/><rect x="16" y="34" width="68" height="10" rx="5" fill="#5f45d6"/><circle cx="50" cy="8" r="6" fill="#fff"/>',
+ pin:'<g stroke="#ffcf4a" stroke-width="3" stroke-linecap="round"><path d="M64 31 L76 27 M66 36 L78 32"/></g>',
+ ribbon:'<path d="M24 24 L13 16 L12 31Z M24 24 L34 13 L37 28Z" fill="#ff5a8a"/><circle cx="24" cy="24" r="3.6" fill="#ff3f78"/>',
+ band:'<path d="M20 42 Q21 13 50 12 Q79 13 80 42" fill="none" stroke="#ff7ab0" stroke-width="5" stroke-linecap="round"/>'
+};
+const back={short:'',side:'',bun:'<circle cx="50" cy="15" r="11"/>',pony:'<path d="M68 26 Q98 26 93 66 Q90 82 80 90 Q86 66 74 42Z"/>',wavy:'<path d="M18 46 Q10 60 18 70 Q12 82 24 88 Q30 96 40 90 L60 90 Q70 96 76 88 Q88 82 82 70 Q90 60 82 46Z"/>',twin:'<circle cx="15" cy="58" r="13"/><circle cx="85" cy="58" r="13"/><path d="M8 62 Q4 86 16 92 Q14 76 20 66Z M92 62 Q96 86 84 92 Q86 76 80 66Z"/>',long:'<path d="M20 44 Q16 88 30 94 L70 94 Q84 88 80 44Z"/>',bob:'<path d="M19 46 Q17 76 28 80 L72 80 Q83 76 81 46Z"/>',spiky:''};
 const front={
  bob:'M20 52 Q17 18 50 17 Q83 18 80 52 Q72 34 58 31 Q50 38 40 31 Q27 35 20 52Z',
  twin:'M21 50 Q21 19 50 18 Q79 19 79 50 Q68 30 57 35 Q49 27 39 35 Q29 31 21 50Z',
  long:'M20 54 Q17 17 50 16 Q83 17 80 54 Q75 35 61 31 Q50 39 35 32 Q25 38 20 54Z',
- spiky:'M20 52 L16 30 L27 32 L28 14 L40 25 L50 9 L59 24 L72 13 L73 30 L84 28 L80 52 Q67 34 50 34 Q33 34 20 52Z'
+ spiky:'M20 52 L16 30 L27 32 L28 14 L40 25 L50 9 L59 24 L72 13 L73 30 L84 28 L80 52 Q67 34 50 34 Q33 34 20 52Z',
+ short:'M21 50 Q19 19 50 18 Q81 19 79 50 Q76 40 70 36 Q60 30 50 34 Q40 30 30 36 Q24 40 21 50Z',
+ side:'M20 52 Q17 18 50 17 Q83 18 80 52 Q80 40 72 32 Q58 26 40 36 Q30 42 20 52Z',
+ bun:'M21 50 Q19 20 50 19 Q81 20 79 50 Q70 32 50 33 Q32 32 21 50Z',
+ pony:'M20 52 Q18 17 50 17 Q82 17 80 52 Q74 30 50 29 Q30 30 20 52Z',
+ wavy:'M20 54 Q14 36 26 26 Q34 14 50 16 Q66 14 74 26 Q86 36 80 54 Q78 42 70 38 Q66 44 58 38 Q52 44 44 38 Q36 44 30 38 Q24 44 20 54Z'
 };
 const E={
  normal:{ey:'<ellipse cx="39" cy="53" rx="3.6" ry="5"/><ellipse cx="61" cy="53" rx="3.6" ry="5"/>',br:'',c:'M45 70 Q50 73 55 70',o:'M44 68 Q50 79 56 68Z',fx:''},
@@ -216,15 +295,38 @@ const E={
  surprise:{ey:'<circle cx="39" cy="52" r="5.5" fill="#fff" stroke="#2a2230" stroke-width="2"/><circle cx="61" cy="52" r="5.5" fill="#fff" stroke="#2a2230" stroke-width="2"/><circle cx="39" cy="52" r="2"/><circle cx="61" cy="52" r="2"/>',br:'M33 40 Q39 35 45 40 M55 40 Q61 35 67 40',c:'M47 71 a3 4 0 1 0 6 0 a3 4 0 1 0 -6 0',o:'M45 70 a5 7 0 1 0 10 0 a5 7 0 1 0 -10 0',fx:'<text x="80" y="24" font-size="22" fill="#ffcf4a" font-weight="800">！</text>'},
  pout:{ey:'<path d="M34 53 L44 53 M56 53 L66 53" stroke="#2a2230" stroke-width="3" stroke-linecap="round"/>',br:'M34 45 L44 43 M56 43 L66 45',c:'M45 72 Q50 69 55 72',o:'M45 72 Q50 67 55 72 Q50 75 45 72Z',fx:'<path d="M78 30 q4 -8 8 0 a4 4 0 1 1 -8 0Z" fill="#8fd3ff"/>'}
 };
-const face=(c,small)=>`<svg viewBox="0 0 100 100" aria-hidden="true"><g fill="${c.shade}">${back[c.st]}</g><circle cx="50" cy="54" r="30" fill="#ffe2cc"/><ellipse cx="32" cy="64" rx="5" ry="3" fill="#ff9fb0" opacity=".7"/><ellipse cx="68" cy="64" rx="5" ry="3" fill="#ff9fb0" opacity=".7"/><g class="ey" fill="#2a2230">${E.normal.ey}</g>${c.gl?'<g fill="none" stroke="#3450c9" stroke-width="2.2"><circle cx="39" cy="53" r="8.5"/><circle cx="61" cy="53" r="8.5"/><path d="M47.5 53 L52.5 53"/></g>':''}<path class="br" d="" fill="none" stroke="${c.shade}" stroke-width="3" stroke-linecap="round"/><path class="m" d="${E.normal.c}" fill="none" stroke="#8a3040" stroke-width="2.6" stroke-linecap="round"/><path d="${front[c.st]}" fill="${c.hair}"/>${small?'':'<g class="fx"></g>'}</svg>`;
+function face(c,small,Lx){const L=Lx||look(c.id),sh=shade(L.hc);
+ return `<svg viewBox="0 0 100 100" aria-hidden="true"><g fill="${sh}">${back[L.st]||''}</g><circle cx="50" cy="54" r="30" fill="${L.sk}"/>${CK[L.ck]||''}<g class="ey" fill="#2a2230">${EYE[L.ey]}</g>${GL(L.gl,sh)}<path class="br" d="${BR[L.br]||''}" fill="none" stroke="${sh}" stroke-width="${BW[L.br]||3}" stroke-linecap="round"/><path class="m" d="${E.normal.c}" fill="none" stroke="#8a3040" stroke-width="2.6" stroke-linecap="round"/><path d="${front[L.st]}" fill="${L.hc}"/>${AC[L.ac]||''}${small?'':'<g class="fx"></g>'}</svg>`}
+// 表情を描く（ふつう・考え中は選んだ目の形を使う）
+function paint(svg,L,ex){const d=E[ex];svg.querySelector('.ey').innerHTML=(ex==='normal'||ex==='think')?EYE[L.ey]:d.ey;const b=svg.querySelector('.br');b.setAttribute('d',d.br||BR[L.br]||'');b.setAttribute('stroke-width',d.br?3:(BW[L.br]||3));const fx=svg.querySelector('.fx');if(fx)fx.innerHTML=d.fx;mouthSvg(svg,ex,false)}
+function mouthSvg(svg,ex,open){const d=E[ex],m=svg.querySelector('.m');m.setAttribute('d',open?d.o:d.c);m.setAttribute('fill',open?'#c94a5e':'none')}
+const RM=matchMedia('(prefers-reduced-motion: reduce)');
+const avHtml=svg=>`<div class="av"><span class="re"><span class="rx"><span class="tk">${svg}</span></span></span></div>`;
+// まばたき：キャラごとに間隔がちがう・ときどき2回
+function blinkLoop(get,base){setTimeout(()=>{const svg=get();if(svg&&!document.hidden&&!RM.matches){const ey=svg.querySelector('.ey');const b=()=>{ey.classList.remove('bl');void ey.getBoundingClientRect();ey.classList.add('bl')};b();if(Math.random()<.2)setTimeout(b,260)}blinkLoop(get,base)},base*(.5+Math.random()))}
 
 const stage=document.getElementById('stage'),log=document.getElementById('log'),f=document.getElementById('f'),q=document.getElementById('q'),send=document.getElementById('send');
-stage.innerHTML=C.map(c=>`<button class="seat" id="s-${c.id}" aria-label="${c.name}"><span class="sb"></span><div class="av">${face(c)}</div><span class="nm">${c.name}</span><span class="rl">${c.role}</span></button>`).join('');
-const S={};C.forEach(c=>{const el=document.getElementById('s-'+c.id);S[c.id]={c,el,av:el.querySelector('.av'),svg:el.querySelector('svg'),sb:el.querySelector('.sb'),ex:'normal'}});
+stage.innerHTML=C.map(c=>`<button class="seat" id="s-${c.id}" aria-label="${c.name}"><span class="sb"></span>${avHtml(face(c))}<span class="nm">${c.name}</span><span class="rl">${c.role}</span></button>`).join('');
+const S={};C.forEach(c=>{const el=document.getElementById('s-'+c.id),av=el.querySelector('.av');
+ av.style.setProperty('--bd',(3.2+Math.random()*1.6).toFixed(2)+'s');av.style.setProperty('--bdl',(-Math.random()*4).toFixed(2)+'s');
+ S[c.id]={c,el,av,re:el.querySelector('.re'),rx:el.querySelector('.rx'),tk:el.querySelector('.tk'),svg:el.querySelector('svg'),sb:el.querySelector('.sb'),ex:'normal'};
+ blinkLoop(()=>S[c.id].svg,2600+Math.random()*3200)});
+function applyLooks(){C.forEach(c=>{const s=S[c.id];s.tk.innerHTML=face(c);s.svg=s.tk.querySelector('svg');paint(s.svg,look(c.id),s.ex)})}
 
-function setEx(id,ex){const s=S[id],d=E[ex];s.ex=ex;s.svg.querySelector('.ey').innerHTML=d.ey;s.svg.querySelector('.br').setAttribute('d',d.br);mouth(id,false);s.svg.querySelector('.fx').innerHTML=d.fx}
-function mouth(id,open){const s=S[id],d=E[s.ex],m=s.svg.querySelector('.m');m.setAttribute('d',open?d.o:d.c);m.setAttribute('fill',open?'#c94a5e':'none')}
-function anim(id,cls){const a=S[id].av;a.classList.remove('hop','shake','tilt','jolt','glow');void a.offsetWidth;if(cls)a.classList.add(cls)}
+function setEx(id,ex){const s=S[id];s.ex=ex;paint(s.svg,look(id),ex)}
+function mouth(id,open){const s=S[id];mouthSvg(s.svg,s.ex,open)}
+function anim(id,cls){const a=S[id].rx;a.classList.remove('hop','shake','tilt','jolt','glow');void a.offsetWidth;if(cls)a.classList.add(cls)}
+// ほかのキャラが話している間の反応（発言の気持ちに合わせる）
+const RX={happy:['nod','nod','smile'],think:['tilt','nod','tilt'],angry:['shrink','jump','tilt'],surprise:['jump','jump','tilt'],pout:['tilt','nod'],normal:['nod','nod','tilt']};
+function react(id,ex){const s=S[id];if(!s||RM.matches||s.el.classList.contains('talk'))return;const a=RX[ex]||RX.normal,k=a[Math.floor(Math.random()*a.length)];
+ const mv=k==='smile'?'nod':k==='tilt'?(Math.random()<.5?'tilt2':'tilt3'):k;
+ s.re.classList.remove('nod','tilt2','tilt3','jump','shrink');void s.re.offsetWidth;s.re.classList.add(mv);
+ const fx={smile:'happy',jump:'surprise',shrink:'surprise'}[k];
+ if(fx&&!s.sb.classList.contains('on')&&s.ex!==fx){const prev=s.ex;setEx(id,fx);clearTimeout(s.rt);s.rt=setTimeout(()=>{if(s.ex===fx&&!s.el.classList.contains('talk'))setEx(id,prev)},1100)}}
+function listen(sp,ex){if(RM.matches)return()=>{};const others=C.map(c=>c.id).filter(x=>x!==sp);let on=true,tm;
+ if(ex==='surprise'||ex==='angry')others.forEach((o,i)=>setTimeout(()=>on&&react(o,ex),250+i*140));
+ const go=()=>{if(!on)return;react(others[Math.floor(Math.random()*others.length)],ex);tm=setTimeout(go,1300+Math.random()*1700)};
+ tm=setTimeout(go,900+Math.random()*600);return()=>{on=false;clearTimeout(tm)}}
 const moveFor={happy:'hop',angry:'shake',surprise:'jolt',think:'tilt',pout:'shake',normal:''};
 function bubble(id,t){const b=S[id].sb;b.textContent=t;b.classList.toggle('on',!!t)}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -238,9 +340,9 @@ function addMsg(id,text,pic){
 async function say(id,text,ex){
  const s=S[id];C.forEach(c=>S[c.id].el.classList.remove('talk'));s.el.classList.add('talk');bubble(id,'');
  setEx(id,ex);anim(id,id==='claude'&&ex==='happy'?'glow':moveFor[ex]);
- const b=addMsg(id,'');let open=false;const t=setInterval(()=>{open=!open;mouth(id,open)},120);
+ const b=addMsg(id,'');let open=false;const t=setInterval(()=>{open=!open;mouth(id,open)},120);const stop=listen(id,ex);
  const wait=text.length>150?10:28;for(const ch of text){b.textContent+=ch;log.scrollTop=log.scrollHeight;await sleep(wait)}
- clearInterval(t);mouth(id,false);s.el.classList.remove('talk');await sleep(450);
+ clearInterval(t);stop();mouth(id,false);s.el.classList.remove('talk');await sleep(450);
 }
 
 const L={
@@ -399,8 +501,32 @@ document.getElementById('docPhoto').addEventListener('change',async e=>{const fi
  docNote.textContent='読み取りました。間違いがないか確認・修正してから「資料を登録」を押してください。'+(total?'（約'+Math.max(0.1,total*157).toFixed(1)+'円）':'')});
 document.getElementById('docAdd').addEventListener('click',async()=>{if(!live())return;const text=docText.value.trim();if(!text){docNote.textContent='本文が空です';return}
  try{showDocs((await api('/doc/save',{title:docTitle.value.trim()||'資料',text,active:true})).docs);docTitle.value='';docText.value='';docNote.textContent='登録しました'}catch(e){docNote.textContent='登録できませんでした：'+e.message}});
-function openPanel(){wUrl.value=cfg.url;wPass.value=cfg.pass;panel.classList.add('on');loadState();loadLogs();loadChars();loadModes();loadDocs()}
+function openPanel(){wUrl.value=cfg.url;wPass.value=cfg.pass;panel.classList.add('on');openLooks();loadState();loadLogs();loadChars();loadModes();loadDocs()}
 if(live())loadModes();
+// ===== キャラの見た目（保存はサーバー。端末にも控えを残してすぐ出す） =====
+const lkWho=document.getElementById('lkWho'),lkPv=document.getElementById('lkPv'),lkParts=document.getElementById('lkParts'),lkNote=document.getElementById('lkNote');
+let draft={},lkCur='claude',lkEx='normal';
+function keepLooks(){try{localStorage.setItem('aikaigi-looks',JSON.stringify(looks))}catch(e){}}
+async function loadLooks(){if(!live())return;try{const d=await api('/looks',{});looks=d.looks||{};keepLooks();applyLooks()}catch(e){}}
+function lkDraw(){
+ lkWho.textContent='';C.forEach(c=>{const b=document.createElement('button');b.type='button';b.setAttribute('aria-pressed',c.id===lkCur);b.innerHTML=face(c,1,draft[c.id]);b.append(c.name);b.addEventListener('click',()=>{lkCur=c.id;lkEx='normal';lkNote.textContent='';lkDraw()});lkWho.append(b)});
+ const c=C.find(x=>x.id===lkCur);lkPv.innerHTML=avHtml(face(c,0,draft[lkCur]));paint(lkPv.querySelector('svg'),draft[lkCur],lkEx);
+ lkParts.textContent='';for(const k in OPT){const lb=document.createElement('label');lb.textContent=OPT[k].n;const w=document.createElement('div');w.className='chips';
+  for(const [v,n] of OPT[k].o){const b=document.createElement('button');b.type='button';b.setAttribute('aria-pressed',draft[lkCur][k]===v);
+   if(OPT[k].col){b.className='sw';b.style.background=v;b.setAttribute('aria-label',n);b.title=n}else b.textContent=n;
+   b.addEventListener('click',()=>{draft[lkCur][k]=v;lkNote.textContent='「見た目を保存」で決まります';lkDraw()});w.append(b)}
+  lkParts.append(lb,w)}}
+function openLooks(){draft={};C.forEach(c=>draft[c.id]=look(c.id));lkEx='normal';lkNote.textContent='';lkDraw()}
+blinkLoop(()=>panel.classList.contains('on')?lkPv.querySelector('svg'):null,3000);
+lkPv.addEventListener('click',async()=>{const seq=['happy','surprise','think','pout','angry','normal'];lkEx=seq[(seq.indexOf(lkEx)+1)%seq.length];const svg=lkPv.querySelector('svg'),L=draft[lkCur];paint(svg,L,lkEx);
+ const rx=lkPv.querySelector('.rx');rx.classList.remove('hop','shake','tilt','jolt');void rx.offsetWidth;if(!RM.matches&&moveFor[lkEx])rx.classList.add(moveFor[lkEx]==='tilt'?'jolt':moveFor[lkEx]);
+ const tk=lkPv.querySelector('.tk');tk.style.animation=RM.matches?'':'talk .3s ease-in-out infinite alternate';let o=false;const t=setInterval(()=>{o=!o;mouthSvg(svg,lkEx,o)},120);await sleep(900);clearInterval(t);tk.style.animation='';if(svg.isConnected)mouthSvg(svg,lkEx,false)});
+document.getElementById('lkReset').addEventListener('click',()=>{draft[lkCur]={...DEF[lkCur]};lkEx='normal';lkDraw();lkNote.textContent='初期の見た目にしました。「見た目を保存」で決まります'});
+document.getElementById('lkSave').addEventListener('click',async e=>{const btn=e.currentTarget;looks={};C.forEach(c=>looks[c.id]={...draft[c.id]});keepLooks();applyLooks();
+ if(!live()){lkNote.textContent='この端末に保存しました（AIとつなぐと、ほかの端末でも同じ見た目になります）';return}
+ btn.disabled=true;btn.textContent='保存中…';try{looks=(await api('/looks',{looks})).looks||looks;keepLooks();lkNote.textContent='保存しました。ほかの端末でも同じ見た目になります'}catch(err){lkNote.textContent='サーバーに保存できませんでした（この端末には保存済み）：'+err.message}
+ btn.disabled=false;btn.textContent='見た目を保存'});
+if(live())loadLooks();
 // ===== キャラの性格 =====
 const charsEl=document.getElementById('chars'),strEl=document.getElementById('strength'),lenEl=document.getElementById('length');
 let charSet=null;
@@ -450,7 +576,7 @@ if(live())openLog(sid,true);
 document.getElementById('gear').addEventListener('click',openPanel);
 document.getElementById('close').addEventListener('click',()=>panel.classList.remove('on'));
 panel.addEventListener('click',e=>{if(e.target===panel)panel.classList.remove('on')});
-document.getElementById('save').addEventListener('click',()=>{cfg={url:wUrl.value.trim(),pass:wPass.value};try{localStorage.setItem('aikaigi-cfg',JSON.stringify(cfg))}catch(e){}setStatus();loadState();loadLogs()});
+document.getElementById('save').addEventListener('click',()=>{cfg={url:wUrl.value.trim(),pass:wPass.value};try{localStorage.setItem('aikaigi-cfg',JSON.stringify(cfg))}catch(e){}setStatus();loadState();loadLogs();loadLooks()});
 let resetArm=false;const resetBtn=document.getElementById('reset');
 resetBtn.addEventListener('click',async()=>{if(!live())return;if(!resetArm){resetArm=true;resetBtn.textContent='もう一度押すと消えます';setTimeout(()=>{resetArm=false;resetBtn.textContent='記憶をリセット'},3000);return}
  resetArm=false;resetBtn.textContent='記憶をリセット';try{showState(await api('/reset',{}));history=[]}catch(e){memoEl.textContent='失敗：'+e.message}});

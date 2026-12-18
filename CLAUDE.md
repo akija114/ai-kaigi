@@ -16,14 +16,15 @@
 
 ## 画面の仕組み（public/index.html）
 - キャラは4人：`claude`（進行役）・`gpt`（チャッピー）・`gem`（Gemini）・`grok`（Grok）。配列 `C` に定義。
-- 顔はインラインSVGを `face(c)` で生成。髪型は `back` / `front`（bob・twin・long・spiky）、表情は `E`（normal・happy・think・angry・surprise・pout）で、目 `.ey`・眉 `.br`・口 `.m`・効果 `.fx` を差し替える。
-- 動き：`setEx`（表情）、`mouth`（口パク）、`anim`（hop・shake・tilt・jolt・glow）、CSSのまばたき `blink`、待機中のゆらゆら `sway`。発言中は `say()` が口パクしながら1文字ずつ表示。
+- 顔はインラインSVGを `face(c,small,L)` で生成。見た目は `look(id)`（初期 `DEF`＋保存 `looks`）：髪型 `st`（`back`/`front`：bob・twin・long・spiky・short・pony・bun・wavy・side）・髪の色 `hc`（影は `shade`）・目 `ey`（`EYE`）・眉 `br`（`BR`）・メガネ `gl`・帽子や飾り `ac`（`AC`）・肌 `sk`・ほっぺ `ck`（`CK`）。選べる物は `OPT`。表情は `E`、`paint(svg,L,ex)` で描く（ふつう・考え中は選んだ目）。
+- 見た目の保存：⚙の「キャラの見た目」（`lkDraw`・`draft`）→ `/looks`（KV の `looks`）。端末にも控え `aikaigi-looks`。「元に戻す」は選んだキャラを DEF に。
+- 動き：顔は `.av`（呼吸 breathe・キャラごとに速さちがい）＞`.re`（聞いている時の反応 `react`/`listen`：発言の emotion でうなずく・首をかしげる・驚く）＞`.rx`（`anim`：hop・shake・tilt・jolt・glow）＞`.tk`（話している時に弾む）。まばたきは `blinkLoop`（キャラごとの間隔・ときどき2回）。prefers-reduced-motion の時は止める（`RM`）。発言中は `say()` が口パクしながら1文字ずつ表示。
 - モード：会議・現場・評価・わちゃわちゃ＋自分で作るモード（`c:ID`）。会議系は「意見→（検証ラウンド：オン時）→進行役のまとめ」。
 - ⚙パネル：会議の記録、資料（現場ルール）、自分で作るモード、キャラの性格、設定。
 - 端末に残すのは接続設定などの小さなものだけ（localStorage、try/catchで囲む）。会話の記録・設定はサーバー（KV）。
 
 ## サーバーのAPI（worker.js、すべて `x-pass` ヘッダー必須）
-`/speak` 発言、`/end` 記憶と要約の更新、`/state`、`/page` URL読み込み、`/chars` 性格設定、`/research` キャラを調べて性格文、`/modes` 自作モード、`/logs` `/log` `/save` `/dellog` 会議の記録、`/docs` `/doc/get` `/doc/save` `/doc/read` `/doc/del` 資料。
+`/speak` 発言、`/end` 記憶と要約の更新、`/state`、`/page` URL読み込み、`/chars` 性格設定、`/looks` 見た目（AIは呼ばない）、`/research` キャラを調べて性格文、`/modes` 自作モード、`/logs` `/log` `/save` `/dellog` 会議の記録、`/docs` `/doc/get` `/doc/save` `/doc/read` `/doc/del` 資料。
 
 ## 守ること
 - キャラの見た目はオリジナルだけ。アニメ・映画など版権キャラの絵や、それと分かる見た目は作らない（性格・話し方を参考にするのはOK）。
