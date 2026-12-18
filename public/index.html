@@ -86,6 +86,11 @@ h1 small{display:block;font-size:12px;font-weight:500;color:var(--dim);margin-to
 .lk-pv{display:flex;justify-content:center;margin:10px 0 2px;border-radius:16px;padding:12px;background:radial-gradient(90% 90% at 50% 100%,#4a3a8c 0,#2b2160 60%,#0000 100%)}
 .lk-face{border:0;background:none;padding:0;width:128px;height:128px;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .lk-face .av{width:100%}
+.lk-pic{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px}
+.lk-pic>div{background:#0000003a;border-radius:12px;padding:6px;text-align:center;font-size:12px;color:var(--dim);display:flex;flex-direction:column;gap:4px}
+.lk-pic .th{aspect-ratio:1;border-radius:8px;background:#0000003a center/contain no-repeat;display:grid;place-items:center;font-size:22px;color:#ffffff44}
+.lk-pic label,.lk-pic button{border:0;border-radius:10px;min-height:36px;display:grid;place-items:center;font-weight:800;cursor:pointer;background:var(--card);color:var(--ink);font-size:13px;margin:0}
+.lk-pic button{background:none;color:var(--dim);text-decoration:underline;min-height:30px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chips button{border:0;border-radius:999px;min-height:40px;padding:0 12px;background:#0000003a;color:var(--dim);font-weight:800;cursor:pointer;font-size:14px}
 .chips button[aria-pressed=true]{background:var(--acc);color:#2a1d00}
@@ -117,6 +122,9 @@ h1 small{display:block;font-size:12px;font-weight:500;color:var(--dim);margin-to
 <div class="note2">パーツを選ぶと、下の顔がすぐ変わります。顔をタップすると表情を試せます。</div>
 <div class="lk-who" id="lkWho"></div>
 <div class="lk-pv"><button type="button" class="lk-face" id="lkPv" aria-label="表情を試す"></button></div>
+<label>AIで作った絵で出す（オリジナルの絵だけ）</label>
+<div class="note2">1枚だけなら体ごと動きます。「口を開けた顔」「目を閉じた顔」もあると、口パクとまばたきもします（3枚は顔の位置をそろえてください）。選ぶとすぐ保存されます。</div>
+<div class="lk-pic" id="lkPic"></div>
 <div id="lkParts"></div>
 <div class="row"><button id="lkReset">元に戻す</button><button class="pri" id="lkSave">見た目を保存</button></div>
 <div class="note2" id="lkNote"></div>
@@ -250,6 +258,7 @@ const DEF={
 };
 const SHD={'#e8774a':'#b9532c','#2cc28f':'#1a8a63','#5a7dff':'#3450c9','#a4adbd':'#6d7688','#2b2b3a':'#15151e','#eef0f6':'#b4b9c8'};
 const shade=h=>SHD[h]||'#'+[1,3,5].map(i=>Math.round(parseInt(h.slice(i,i+2),16)*.7).toString(16).padStart(2,'0')).join('');
+let imgs={};try{imgs=JSON.parse(localStorage.getItem('aikaigi-imgs'))||{}}catch(e){}
 let looks={};try{looks=JSON.parse(localStorage.getItem('aikaigi-looks'))||{}}catch(e){}
 const okv=(k,v)=>OPT[k].o.some(o=>o[0]===v);
 function look(id,src){const s=((src||looks)||{})[id]||{},o={...DEF[id]};for(const k in OPT)if(okv(k,s[k]))o[k]=s[k];return o}
@@ -295,15 +304,18 @@ const E={
  surprise:{ey:'<circle cx="39" cy="52" r="5.5" fill="#fff" stroke="#2a2230" stroke-width="2"/><circle cx="61" cy="52" r="5.5" fill="#fff" stroke="#2a2230" stroke-width="2"/><circle cx="39" cy="52" r="2"/><circle cx="61" cy="52" r="2"/>',br:'M33 40 Q39 35 45 40 M55 40 Q61 35 67 40',c:'M47 71 a3 4 0 1 0 6 0 a3 4 0 1 0 -6 0',o:'M45 70 a5 7 0 1 0 10 0 a5 7 0 1 0 -10 0',fx:'<text x="80" y="24" font-size="22" fill="#ffcf4a" font-weight="800">！</text>'},
  pout:{ey:'<path d="M34 53 L44 53 M56 53 L66 53" stroke="#2a2230" stroke-width="3" stroke-linecap="round"/>',br:'M34 45 L44 43 M56 43 L66 45',c:'M45 72 Q50 69 55 72',o:'M45 72 Q50 67 55 72 Q50 75 45 72Z',fx:'<path d="M78 30 q4 -8 8 0 a4 4 0 1 1 -8 0Z" fill="#8fd3ff"/>'}
 };
-function face(c,small,Lx){const L=Lx||look(c.id),sh=shade(L.hc);
+// AIで作った絵：n＝ふつう・o＝口を開けた顔・c＝目を閉じた顔（o・c は無くてもよい）
+function picFace(P,small){const im=(k,v)=>P[k]?`<image class="p${k}" href="${P[k]}" x="0" y="0" width="100" height="100" preserveAspectRatio="xMidYMid ${small?'slice':'meet'}"${v?'':' visibility="hidden"'}/>`:'';
+ return `<svg viewBox="0 0 100 100" aria-hidden="true" data-pic="1">${im('n',1)}${im('o')}${im('c')}${small?'':'<g class="fx"></g>'}</svg>`}
+function face(c,small,Lx){const P=imgs[c.id];if(P&&P.n)return picFace(P,small);const L=Lx||look(c.id),sh=shade(L.hc);
  return `<svg viewBox="0 0 100 100" aria-hidden="true"><g fill="${sh}">${back[L.st]||''}</g><circle cx="50" cy="54" r="30" fill="${L.sk}"/>${CK[L.ck]||''}<g class="ey" fill="#2a2230">${EYE[L.ey]}</g>${GL(L.gl,sh)}<path class="br" d="${BR[L.br]||''}" fill="none" stroke="${sh}" stroke-width="${BW[L.br]||3}" stroke-linecap="round"/><path class="m" d="${E.normal.c}" fill="none" stroke="#8a3040" stroke-width="2.6" stroke-linecap="round"/><path d="${front[L.st]}" fill="${L.hc}"/>${AC[L.ac]||''}${small?'':'<g class="fx"></g>'}</svg>`}
 // 表情を描く（ふつう・考え中は選んだ目の形を使う）
-function paint(svg,L,ex){const d=E[ex];svg.querySelector('.ey').innerHTML=(ex==='normal'||ex==='think')?EYE[L.ey]:d.ey;const b=svg.querySelector('.br');b.setAttribute('d',d.br||BR[L.br]||'');b.setAttribute('stroke-width',d.br?3:(BW[L.br]||3));const fx=svg.querySelector('.fx');if(fx)fx.innerHTML=d.fx;mouthSvg(svg,ex,false)}
-function mouthSvg(svg,ex,open){const d=E[ex],m=svg.querySelector('.m');m.setAttribute('d',open?d.o:d.c);m.setAttribute('fill',open?'#c94a5e':'none')}
+function paint(svg,L,ex){const d=E[ex];if(svg.dataset.pic){const fx=svg.querySelector('.fx');if(fx)fx.innerHTML=d.fx;mouthSvg(svg,ex,false);return}svg.querySelector('.ey').innerHTML=(ex==='normal'||ex==='think')?EYE[L.ey]:d.ey;const b=svg.querySelector('.br');b.setAttribute('d',d.br||BR[L.br]||'');b.setAttribute('stroke-width',d.br?3:(BW[L.br]||3));const fx=svg.querySelector('.fx');if(fx)fx.innerHTML=d.fx;mouthSvg(svg,ex,false)}
+function mouthSvg(svg,ex,open){if(svg.dataset.pic){const o=svg.querySelector('.po');if(o)o.setAttribute('visibility',open?'visible':'hidden');return}const d=E[ex],m=svg.querySelector('.m');m.setAttribute('d',open?d.o:d.c);m.setAttribute('fill',open?'#c94a5e':'none')}
 const RM=matchMedia('(prefers-reduced-motion: reduce)');
 const avHtml=svg=>`<div class="av"><span class="re"><span class="rx"><span class="tk">${svg}</span></span></span></div>`;
 // まばたき：キャラごとに間隔がちがう・ときどき2回
-function blinkLoop(get,base){setTimeout(()=>{const svg=get();if(svg&&!document.hidden&&!RM.matches){const ey=svg.querySelector('.ey');const b=()=>{ey.classList.remove('bl');void ey.getBoundingClientRect();ey.classList.add('bl')};b();if(Math.random()<.2)setTimeout(b,260)}blinkLoop(get,base)},base*(.5+Math.random()))}
+function blinkLoop(get,base){setTimeout(()=>{const svg=get();if(svg&&!document.hidden&&!RM.matches){const ey=svg.querySelector('.ey'),pc=svg.querySelector('.pc');const b=pc?()=>{pc.setAttribute('visibility','visible');setTimeout(()=>pc.setAttribute('visibility','hidden'),140)}:ey?()=>{ey.classList.remove('bl');void ey.getBoundingClientRect();ey.classList.add('bl')}:()=>{};b();if(Math.random()<.2)setTimeout(b,260)}blinkLoop(get,base)},base*(.5+Math.random()))}
 
 const stage=document.getElementById('stage'),log=document.getElementById('log'),f=document.getElementById('f'),q=document.getElementById('q'),send=document.getElementById('send');
 stage.innerHTML=C.map(c=>`<button class="seat" id="s-${c.id}" aria-label="${c.name}"><span class="sb"></span>${avHtml(face(c))}<span class="nm">${c.name}</span><span class="rl">${c.role}</span></button>`).join('');
@@ -507,10 +519,26 @@ if(live())loadModes();
 const lkWho=document.getElementById('lkWho'),lkPv=document.getElementById('lkPv'),lkParts=document.getElementById('lkParts'),lkNote=document.getElementById('lkNote');
 let draft={},lkCur='claude',lkEx='normal';
 function keepLooks(){try{localStorage.setItem('aikaigi-looks',JSON.stringify(looks))}catch(e){}}
-async function loadLooks(){if(!live())return;try{const d=await api('/looks',{});looks=d.looks||{};keepLooks();applyLooks()}catch(e){}}
+function keepImgs(){try{localStorage.setItem('aikaigi-imgs',JSON.stringify(imgs))}catch(e){try{localStorage.removeItem('aikaigi-imgs')}catch(e2){}}}
+async function loadLooks(){if(!live())return;try{const d=await api('/looks',{});looks=d.looks||{};keepLooks();applyLooks()}catch(e){}
+ try{const d=await api('/imgs',{});imgs=d.imgs||{};keepImgs();applyLooks();if(panel.classList.contains('on'))lkDraw()}catch(e){}}
+// 絵を小さくする（すき間が透明なら PNG、ほかは JPEG）
+async function picShrink(file){const u=URL.createObjectURL(file);try{const im=new Image();im.src=u;await im.decode();const k=Math.min(1,320/Math.max(im.naturalWidth,im.naturalHeight));const cv=document.createElement('canvas');cv.width=Math.round(im.naturalWidth*k);cv.height=Math.round(im.naturalHeight*k);const g=cv.getContext('2d');g.drawImage(im,0,0,cv.width,cv.height);
+ const a=g.getImageData(0,0,cv.width,cv.height).data;let tr=false;for(let i=3;i<a.length;i+=16)if(a[i]<250){tr=true;break}return tr?cv.toDataURL('image/png'):cv.toDataURL('image/jpeg',.85)}finally{URL.revokeObjectURL(u)}}
+async function picSet(id,slot,data){const P={...(imgs[id]||{})};if(data)P[slot]=data;else delete P[slot];if(!P.n){delete P.o;delete P.c}
+ if(live()){const d=await api('/img/save',{who:id,slot,data:data||''});imgs=d.imgs||{}}else{if(P.n)imgs[id]=P;else delete imgs[id]}
+ keepImgs();applyLooks();lkDraw()}
+const PICS=[['n','ふつう'],['o','口を開けた顔'],['c','目を閉じた顔']];
+function lkPicDraw(){const el=document.getElementById('lkPic');el.textContent='';const P=imgs[lkCur]||{};
+ for(const [k,n] of PICS){const w=document.createElement('div');const th=document.createElement('div');th.className='th';if(P[k])th.style.backgroundImage=`url("${P[k]}")`;else th.textContent='＋';
+  const lb=document.createElement('label');const inp=document.createElement('input');inp.type='file';inp.accept='image/*';inp.hidden=true;lb.append(inp,P[k]?'変える':'選ぶ');
+  if(k!=='n'&&!P.n){lb.style.opacity='.4';inp.disabled=true}
+  inp.addEventListener('change',async()=>{const f=inp.files[0];inp.value='';if(!f)return;lkNote.textContent='絵を保存しています…';try{await picSet(lkCur,k,await picShrink(f));lkNote.textContent='「'+n+'」の絵を入れました'}catch(e){lkNote.textContent='絵を入れられませんでした：'+e.message}});
+  w.append(n,th,lb);if(P[k]){const x=document.createElement('button');x.type='button';x.textContent=k==='n'?'絵をやめる':'消す';x.addEventListener('click',async()=>{try{await picSet(lkCur,k,'');lkNote.textContent=k==='n'?'パーツで作った顔にもどしました':'消しました'}catch(e){lkNote.textContent='消せませんでした：'+e.message}});w.append(x)}
+  el.append(w)}}
 function lkDraw(){
  lkWho.textContent='';C.forEach(c=>{const b=document.createElement('button');b.type='button';b.setAttribute('aria-pressed',c.id===lkCur);b.innerHTML=face(c,1,draft[c.id]);b.append(c.name);b.addEventListener('click',()=>{lkCur=c.id;lkEx='normal';lkNote.textContent='';lkDraw()});lkWho.append(b)});
- const c=C.find(x=>x.id===lkCur);lkPv.innerHTML=avHtml(face(c,0,draft[lkCur]));paint(lkPv.querySelector('svg'),draft[lkCur],lkEx);
+ lkPicDraw();const c=C.find(x=>x.id===lkCur);lkPv.innerHTML=avHtml(face(c,0,draft[lkCur]));paint(lkPv.querySelector('svg'),draft[lkCur],lkEx);
  lkParts.textContent='';for(const k in OPT){const lb=document.createElement('label');lb.textContent=OPT[k].n;const w=document.createElement('div');w.className='chips';
   for(const [v,n] of OPT[k].o){const b=document.createElement('button');b.type='button';b.setAttribute('aria-pressed',draft[lkCur][k]===v);
    if(OPT[k].col){b.className='sw';b.style.background=v;b.setAttribute('aria-label',n);b.title=n}else b.textContent=n;

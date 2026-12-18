@@ -67,6 +67,8 @@ export default {
       if (path === '/end') return json(await endSession(env, body));
       if (path === '/chars') return json(await charSettings(env, body));
       if (path === '/looks') return json(await lookSettings(env, body));
+      if (path === '/imgs') return json({ imgs: (await env.MEMORY.get('imgs', 'json')) || {} });
+      if (path === '/img/save') return json(await imgSave(env, body));
       if (path === '/docs') return json(await docList(env));
       if (path === '/doc/get') return json(await docGet(env, body.id));
       if (path === '/doc/save') return json(await docSave(env, body));
@@ -187,6 +189,18 @@ async function lookSettings(env, body = {}) {
     return { looks: clean };
   }
   return { looks: (await env.MEMORY.get('looks', 'json')) || {} };
+}
+
+// AIで作ったキャラの絵（n ふつう・o 口を開けた顔・c 目を閉じた顔）。AIは呼ばない
+async function imgSave(env, { who, slot, data = '' }) {
+  if (!['claude', 'gpt', 'gem', 'grok'].includes(who) || !['n', 'o', 'c'].includes(slot)) throw new Error('まちがった指定です');
+  if (data && (data.length > 700000 || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(data))) throw new Error('絵が大きすぎるか、読めない形です');
+  const all = (await env.MEMORY.get('imgs', 'json')) || {};
+  const p = all[who] || {};
+  if (data) p[slot] = data; else delete p[slot];
+  if (!p.n) delete all[who]; else all[who] = p;
+  await env.MEMORY.put('imgs', JSON.stringify(all));
+  return { imgs: all };
 }
 
 async function modeSettings(env, body = {}) {
