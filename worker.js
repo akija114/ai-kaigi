@@ -66,6 +66,7 @@ export default {
       if (path === '/page') return json(await readPage(body.url));
       if (path === '/end') return json(await endSession(env, body));
       if (path === '/chars') return json(await charSettings(env, body));
+      if (path === '/modes') return json(await modeSettings(env, body));
       if (path === '/research') return json(await research(env, body));
       if (path === '/logs') return json({ logs: (await env.MEMORY.get('logs', 'json')) || [] });
       if (path === '/log') return json((await env.MEMORY.get('log:' + safeId(body.id), 'json')) || { msgs: [] });
@@ -95,7 +96,7 @@ const STRENGTH = {
 const LENGTH = { short: 0.5, mid: 1, long: 1.6 };
 async function getSettings(env) {
   const s = (await env.MEMORY.get('settings', 'json')) || {};
-  return { chars: s.chars || {}, strength: s.strength || 'mid', length: s.length || 'mid' };
+  return { chars: s.chars || {}, strength: s.strength || 'mid', length: s.length || 'mid', modes: s.modes || [] };
 }
 // body が空なら読み出し、chars などがあれば保存
 async function charSettings(env, body = {}) {
@@ -114,6 +115,28 @@ async function charSettings(env, body = {}) {
   const defaults = {};
   for (const [id, c] of Object.entries(CHARS)) defaults[id] = c.persona;
   return { chars: cur.chars, defaults, strength: cur.strength, length: cur.length };
+}
+
+// 自分で作るモード（body.modes があれば保存。説明が空なら名前から自動で書く）
+async function modeSettings(env, body = {}) {
+  const cur = await getSettings(env);
+  if (Array.isArray(body.modes)) {
+    const list = [];
+    for (const m of body.modes.slice(0, 12)) {
+      const name = String(m.name || '').trim().slice(0, 20);
+      if (!name) continue;
+      let detail = String(m.detail || '').trim().slice(0, 400);
+      if (!detail) {
+        const sys = '会話アプリの「' + name + 'モード」で、AIキャラたちがどう振る舞うかの指示を、名前から雰囲気を察して80字以内の1文で書く。話し相手はアキト。健全な範囲で、性的な内容は入れない。指示文だけを書く。';
+        detail = (await ask(env, MODELS.gpt, [{ role: 'system', content: sys }, { role: 'user', content: name + 'モード' }], { maxTokens: 600 })).text.replace(/\*\*/g, '').trim().slice(0, 200) || (name + 'な雰囲気で話す');
+      }
+      const id = /^[a-z0-9]{3,20}$/.test(m.id || '') ? m.id : Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      list.push({ id, name, detail });
+    }
+    cur.modes = list;
+    await env.MEMORY.put('settings', JSON.stringify(cur));
+  }
+  return { modes: cur.modes };
 }
 
 // アニメ・映画などのキャラクターを調べて、性格設定の文を作る（Geminiがネット検索する）
@@ -217,10 +240,17 @@ async function speak(env, { who, mode = 'meet', round = 1, final = false, transc
   const [st, set] = await Promise.all([getState(env), getSettings(env)]);
   const persona = set.chars[who] || c.persona;
   const others = Object.values(CHARS).map(x => x.name).join('、');
-  const serious = mode !== 'wacha';
+  const custom = String(mode).startsWith('c:') ? set.modes.find(x => 'c:' + x.id === mode) : null;
+  const serious = mode === 'meet' || mode === 'eval';
 
   let task;
-  if (mode === 'wacha') {
+  if (custom || (!serious && mode !== 'wacha')) {
+    const nm = custom ? custom.name : 'おしゃべり';
+    const dt = custom ? custom.detail : '気楽に雑談する';
+    task = who === 'claude'
+      ? 'ここは「' + nm + 'モード」。モードの説明：' + dt + '。みんなの話を受けて、このモードらしくアキトに一言かけて締める。健全な範囲で、性的な表現はしない。'
+      : 'ここは「' + nm + 'モード」。モードの説明：' + dt + '。このモードらしく、アキトやほかのメンバーとのやりとりを楽しむ。健全な範囲で、性的な表現はしない。';
+  } else if (mode === 'wacha') {
     task = who === 'claude'
       ? 'ここは「わちゃわちゃモード」。みんなの雑談をまとめつつ、アキトに一言やさしく声をかけて締めて。'
       : 'ここは「わちゃわちゃモード」。気楽な雑談。アキトと仲良くしたい気持ちを前に出し、ほかのメンバーに張り合ったりツッコんだりしていい。健全な範囲で、性的な表現はしない。';

@@ -27,13 +27,17 @@ h1 small{display:block;font-size:12px;font-weight:500;color:var(--dim);margin-to
 </style>
 <header>
 <h1>AI会議室<small id="status">お試し版：設定でAIをつなぐと本物になります</small></h1>
-<div class="modes" role="group" aria-label="モード">
-<button id="mMeet" aria-pressed="true">会議</button>
-<button id="mEval" aria-pressed="false">評価</button>
-<button id="mWacha" aria-pressed="false">わちゃわちゃ</button>
-</div>
 <button id="gear" class="gear" aria-label="設定">⚙</button>
 </header>
+<style>
+.modebar{display:flex;gap:6px;overflow-x:auto;padding:8px 12px;background:var(--room);scrollbar-width:none}
+.modebar::-webkit-scrollbar{display:none}
+.modebar button{flex:none;border:0;border-radius:999px;background:#0000003a;color:var(--dim);font-size:14px;font-weight:800;padding:0 14px;min-height:38px;cursor:pointer;white-space:nowrap}
+.modebar button[aria-pressed=true]{background:var(--acc);color:#2a1d00}
+.modebar .add{border:2px dashed #ffffff33;background:none}
+.modebar button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+</style>
+<nav class="modebar" id="modebar" aria-label="モード"></nav>
 <style>
 .gear{border:0;background:#0000003a;border-radius:50%;width:44px;height:44px;font-size:20px;cursor:pointer;flex:none}
 .panel{position:fixed;inset:0;z-index:9;background:#000a;display:none;align-items:flex-end;justify-content:center}
@@ -50,6 +54,11 @@ h1 small{display:block;font-size:12px;font-weight:500;color:var(--dim);margin-to
 .logs button{display:flex;justify-content:space-between;gap:10px;text-align:left;border:0;border-radius:12px;background:#0000003a;padding:10px 12px;min-height:44px;cursor:pointer}
 .logs button.cur{outline:2px solid var(--acc)}
 .logs small{color:var(--dim);flex:none}
+.note2{font-size:13px;color:var(--dim)}
+.cmode{background:#0000003a;border-radius:12px;padding:10px;margin-top:10px}
+.cmode input{margin-top:0}
+.cmode textarea{width:100%;min-height:64px;resize:vertical;font-size:15px;margin-top:6px;border-radius:12px;border:2px solid #ffffff22;background:#0000003a;padding:8px 10px;color:var(--ink);font:inherit}
+.cmode .del{border:0;background:none;color:var(--dim);text-decoration:underline;min-height:36px;cursor:pointer;font-size:13px}
 .chars .ref{display:flex;gap:6px;margin-top:6px}
 .chars .ref input{flex:1;padding:8px 10px}
 .chars .ref button{flex:none;border:0;border-radius:12px;background:var(--card);font-weight:800;padding:0 12px;min-height:44px;cursor:pointer}
@@ -69,6 +78,10 @@ h1 small{display:block;font-size:12px;font-weight:500;color:var(--dim);margin-to
 <h2>会議の記録</h2>
 <div class="row"><button class="pri" id="newMeet">＋ 新しい会議</button></div>
 <div class="logs" id="logs"></div>
+<h2 style="margin-top:22px" id="modesSec">自分で作るモード</h2>
+<div class="note2">名前だけでもOK。詳しい説明が空なら、名前から雰囲気を考えて自動で書きます。</div>
+<div class="cmodes" id="cmodes"></div>
+<div class="row"><button id="addMode">＋ モードを追加</button><button class="pri" id="saveModes">モードを保存</button></div>
 <h2 style="margin-top:22px">キャラの性格</h2>
 <label>キャラの濃さ</label>
 <div class="seg" id="strength"><button data-v="low">控えめ</button><button data-v="mid">ふつう</button><button data-v="high">濃いめ</button></div>
@@ -130,7 +143,7 @@ h1 small{display:block;font-size:12px;font-weight:500;color:var(--dim);margin-to
 .claude .bub{border:2px solid var(--acc)}
 .pick{display:flex;flex-wrap:wrap;gap:8px;padding-left:46px}
 .pick button{border:2px solid var(--acc);background:none;border-radius:999px;padding:8px 14px;min-height:44px;cursor:pointer;font-weight:800}
-.pick button:focus-visible,.modes button:focus-visible,#send:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.pick button:focus-visible,#send:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .sys{align-self:center;font-size:13px;color:var(--dim)}
 </style>
 <div class="log" id="log" aria-live="polite">
@@ -232,11 +245,18 @@ function pick(mode,id){const a=L[mode][id];let i=Math.floor(Math.random()*a.leng
 const fill=(t,T)=>t.split('T').join(T);
 
 let mode='meet',busy=false;
-const mMeet=document.getElementById('mMeet'),mWacha=document.getElementById('mWacha');
-const mEval=document.getElementById('mEval');
-function setMode(m){mode=m;mMeet.setAttribute('aria-pressed',m==='meet');mEval.setAttribute('aria-pressed',m==='eval');mWacha.setAttribute('aria-pressed',m==='wacha');q.placeholder=m==='meet'?'例：曲げメモアプリ、有料にする？':m==='eval'?'例：このアプリ評価して（URLや写真もOK）':'例：ただいま〜、今日つかれた'}
-mEval.addEventListener('click',()=>setMode('eval'));
-mMeet.addEventListener('click',()=>setMode('meet'));mWacha.addEventListener('click',()=>setMode('wacha'));
+// ===== モード（会議・評価・わちゃわちゃ＋自分で作ったモード） =====
+const BUILTIN=[{id:'meet',name:'会議',ph:'例：曲げメモアプリ、有料にする？'},{id:'eval',name:'評価',ph:'例：このアプリ評価して（URLや写真もOK）'},{id:'wacha',name:'わちゃわちゃ',ph:'例：ただいま〜、今日つかれた'}];
+let customModes=[];try{customModes=JSON.parse(localStorage.getItem('aikaigi-modes'))||[]}catch(e){}
+const modebar=document.getElementById('modebar');
+const allModes=()=>BUILTIN.concat(customModes.map(m=>({id:'c:'+m.id,name:m.name,ph:'例：ねえねえ、聞いて！'})));
+const casual=m=>m==='wacha'||String(m).startsWith('c:');
+function renderModes(){modebar.textContent='';
+ for(const m of allModes()){const b=document.createElement('button');b.type='button';b.textContent=m.name;b.setAttribute('aria-pressed',m.id===mode);b.addEventListener('click',()=>setMode(m.id));modebar.append(b)}
+ const a=document.createElement('button');a.type='button';a.className='add';a.textContent='＋ モードを作る';a.addEventListener('click',()=>{openPanel();setTimeout(()=>document.getElementById('modesSec').scrollIntoView({behavior:'smooth'}),150)});modebar.append(a)}
+function setMode(m){const found=allModes().find(x=>x.id===m)||BUILTIN[0];mode=found.id;q.placeholder=found.ph;try{localStorage.setItem('aikaigi-mode',mode)}catch(e){}
+ modebar.querySelectorAll('button').forEach((b,i)=>{const x=allModes()[i];if(x)b.setAttribute('aria-pressed',x.id===mode)})}
+renderModes();try{setMode(localStorage.getItem('aikaigi-mode')||'meet')}catch(e){setMode('meet')}
 
 // ===== 接続設定 =====
 let cfg={url:'',pass:''};
@@ -293,7 +313,7 @@ async function run(T,P){
   if(u){sys('ページを読み込んでいます…');try{extra.page=await api('/page',{url:u})}catch(e){sys('ページを読み込めませんでした：'+e.message)}}
   try{
    for(const id of order)await liveSay(id,{...extra,round:1});
-   if(mode==='wacha')await liveSay('claude',extra);
+   if(casual(mode))await liveSay('claude',extra);
    else{
     if(check){
      sys('― 検証ラウンド：おたがいの発言をチェック ―');
@@ -310,8 +330,9 @@ async function run(T,P){
   await sleep(600);C.forEach(c=>setEx(c.id,'normal'));done();return;
  }
  await sleep(1100);
- for(const id of order){bubble(id,'');const l=pick(mode,id);await say(id,fill(l.t,T),l.e)}
- bubble('claude','');const l=pick(mode,'claude');await say('claude',fill(l.t,T),l.e);
+ const dm=L[mode]?mode:'wacha';
+ for(const id of order){bubble(id,'');const l=pick(dm,id);await say(id,fill(l.t,T),l.e)}
+ bubble('claude','');const l=pick(dm,'claude');await say('claude',fill(l.t,T),l.e);
  C.forEach(c=>anim(c.id,''));
  await sleep(600);C.forEach(c=>setEx(c.id,'normal'));done()
 }
@@ -320,7 +341,24 @@ const panel=document.getElementById('panel'),wUrl=document.getElementById('wUrl'
 function showState(s){memoEl.textContent=s.memo||'（まだ何も覚えていません）'}
 async function loadState(){if(!live()){memoEl.textContent='（まだつながっていません）';return}
  memoEl.textContent='読み込み中…';try{showState(await api('/state'))}catch(e){memoEl.textContent='つながりませんでした：'+e.message}}
-function openPanel(){wUrl.value=cfg.url;wPass.value=cfg.pass;panel.classList.add('on');loadState();loadLogs();loadChars()}
+// ===== 自分で作るモードの編集 =====
+const cmodesEl=document.getElementById('cmodes');
+function modeRow(m){const w=document.createElement('div');w.className='cmode';w.dataset.id=m.id||'';
+ const n=document.createElement('input');n.placeholder='モードの名前（例：デレデレ、張り合い、反省会）';n.value=m.name||'';n.maxLength=20;n.setAttribute('aria-label','モードの名前');
+ const d=document.createElement('textarea');d.placeholder='詳しい説明（空ならおまかせ）例：みんながアキトに甘えてデレデレする';d.value=m.detail||'';d.setAttribute('aria-label','モードの説明');
+ const x=document.createElement('button');x.type='button';x.className='del';x.textContent='このモードを消す';x.addEventListener('click',()=>w.remove());
+ w.append(n,d,x);return w}
+function showModes(){cmodesEl.textContent='';customModes.forEach(m=>cmodesEl.append(modeRow(m)));if(!customModes.length)cmodesEl.append(modeRow({}))}
+function useModes(list){customModes=list||[];try{localStorage.setItem('aikaigi-modes',JSON.stringify(customModes))}catch(e){}const cur=mode;renderModes();setMode(cur)}
+async function loadModes(){if(!live()){showModes();return}try{useModes((await api('/modes',{})).modes)}catch(e){}showModes()}
+document.getElementById('addMode').addEventListener('click',()=>{const r=modeRow({});cmodesEl.append(r);r.querySelector('input').focus()});
+document.getElementById('saveModes').addEventListener('click',async e=>{if(!live())return;const btn=e.currentTarget;
+ const list=[...cmodesEl.querySelectorAll('.cmode')].map(w=>({id:w.dataset.id,name:w.querySelector('input').value.trim(),detail:w.querySelector('textarea').value.trim()})).filter(m=>m.name);
+ btn.textContent='保存中…（説明を自動で書いています）';btn.disabled=true;
+ try{useModes((await api('/modes',{modes:list})).modes);showModes();btn.textContent='保存しました';sysRaw('モードを更新しました。上のボタンから選べます。')}catch(err){btn.textContent='保存できませんでした：'+err.message}
+ btn.disabled=false;setTimeout(()=>{btn.textContent='モードを保存'},2500)});
+function openPanel(){wUrl.value=cfg.url;wPass.value=cfg.pass;panel.classList.add('on');loadState();loadLogs();loadChars();loadModes()}
+if(live())loadModes();
 // ===== キャラの性格 =====
 const charsEl=document.getElementById('chars'),strEl=document.getElementById('strength'),lenEl=document.getElementById('length');
 let charSet=null;
@@ -345,13 +383,13 @@ document.getElementById('saveChars').addEventListener('click',async e=>{if(!live
  setTimeout(()=>{btn.textContent='性格を保存'},2000)});
 const logsEl=document.getElementById('logs');
 const fmtDate=t=>{const d=new Date(t);return (d.getMonth()+1)+'/'+d.getDate()+' '+d.getHours()+':'+String(d.getMinutes()).padStart(2,'0')};
-const modeName={meet:'会議',eval:'評価',wacha:'わちゃ'};
+const modeName={meet:'会議',eval:'評価',wacha:'わちゃ'};const modeLabel=id=>modeName[id]||(allModes().find(x=>x.id===id)||{}).name||'';
 async function loadLogs(){if(!live()){logsEl.textContent='';return}
  logsEl.textContent='読み込み中…';
  try{const d=await api('/logs');logsEl.textContent='';
   if(!d.logs.length){logsEl.textContent='まだ記録はありません';return}
   for(const l of d.logs){const b=document.createElement('button');if(l.id===sid)b.className='cur';
-   const t=document.createElement('span');t.textContent=l.title||'会議';const sm=document.createElement('small');sm.textContent=(modeName[l.mode]||'')+' '+fmtDate(l.date);
+   const t=document.createElement('span');t.textContent=l.title||'会議';const sm=document.createElement('small');sm.textContent=modeLabel(l.mode)+' '+fmtDate(l.date);
    b.append(t,sm);b.addEventListener('click',()=>{if(busy)return;openLog(l.id);panel.classList.remove('on')});logsEl.append(b)}
  }catch(e){logsEl.textContent='読み込めませんでした：'+e.message}}
 async function openLog(id,quiet){
