@@ -66,6 +66,11 @@ export default {
       if (path === '/page') return json(await readPage(body.url));
       if (path === '/end') return json(await endSession(env, body));
       if (path === '/chars') return json(await charSettings(env, body));
+      if (path === '/docs') return json(await docList(env));
+      if (path === '/doc/get') return json(await docGet(env, body.id));
+      if (path === '/doc/save') return json(await docSave(env, body));
+      if (path === '/doc/read') return json(await docRead(env, body));
+      if (path === '/doc/del') return json(await docDel(env, body.id));
       if (path === '/modes') return json(await modeSettings(env, body));
       if (path === '/research') return json(await research(env, body));
       if (path === '/logs') return json({ logs: (await env.MEMORY.get('logs', 'json')) || [] });
@@ -85,6 +90,51 @@ async function getState(env) {
   s.memo = s.memo || '';
   s.recent = s.recent || [];
   return s;
+}
+
+// ===== 登録資料（現場ルールの紙など） =====
+const DOC_LIMIT = 15000; // 会議で読ませる資料の合計文字数の上限
+async function docList(env) { return { docs: (await env.MEMORY.get('docs', 'json')) || [] }; }
+async function docGet(env, id) { return (await env.MEMORY.get('doc:' + safeId(id), 'json')) || { text: '' }; }
+async function docSave(env, { id, title, text, active }) {
+  const idx = (await env.MEMORY.get('docs', 'json')) || [];
+  id = id ? safeId(id) : Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const old = idx.find(x => x.id === id) || {};
+  const doc = (await env.MEMORY.get('doc:' + id, 'json')) || {};
+  if (text !== undefined) doc.text = String(text).slice(0, 30000);
+  doc.title = String(title !== undefined ? title : old.title || '資料').trim().slice(0, 40) || '資料';
+  await env.MEMORY.put('doc:' + id, JSON.stringify(doc));
+  const entry = { id, title: doc.title, chars: (doc.text || '').length, active: active !== undefined ? !!active : old.active !== false, date: Date.now() };
+  await env.MEMORY.put('docs', JSON.stringify([entry].concat(idx.filter(x => x.id !== id)).slice(0, 50)));
+  return { id, docs: (await docList(env)).docs };
+}
+async function docDel(env, id) {
+  id = safeId(id);
+  await env.MEMORY.delete('doc:' + id);
+  const idx = ((await env.MEMORY.get('docs', 'json')) || []).filter(x => x.id !== id);
+  await env.MEMORY.put('docs', JSON.stringify(idx));
+  return { docs: idx };
+}
+// 紙の写真から文字を読み取る
+async function docRead(env, { image }) {
+  if (!/^data:image\//.test(image || '')) throw new Error('写真がありません');
+  const sys = 'あなたは書類の書き起こし担当。写真の紙に書かれている文字を、すべて正確に書き起こす。表や一覧は「- 」の箇条書きにする。読めない部分は［判読不能］と書く。内容の要約や説明はしない。書き起こした文字だけを出力する。';
+  const res = await ask(env, MODELS.gem, [{ role: 'system', content: sys }, { role: 'user', content: [{ type: 'text', text: 'この紙を書き起こして。' }, { type: 'image_url', image_url: { url: image } }] }], { maxTokens: 4000 });
+  if (!res.text) throw new Error('文字を読み取れませんでした');
+  return { text: res.text, cost: res.cost };
+}
+async function activeDocs(env) {
+  const idx = ((await env.MEMORY.get('docs', 'json')) || []).filter(x => x.active);
+  let out = '', left = DOC_LIMIT;
+  for (const d of idx) {
+    if (left <= 0) break;
+    const doc = (await env.MEMORY.get('doc:' + d.id, 'json')) || {};
+    const t = String(doc.text || '').slice(0, left);
+    if (!t) continue;
+    out += '■' + d.title + '\n' + t + '\n\n';
+    left -= t.length;
+  }
+  return out.trim();
 }
 
 // ===== キャラの性格（アプリの設定画面から変えられる） =====
@@ -241,7 +291,8 @@ async function speak(env, { who, mode = 'meet', round = 1, final = false, transc
   const persona = set.chars[who] || c.persona;
   const others = Object.values(CHARS).map(x => x.name).join('、');
   const custom = String(mode).startsWith('c:') ? set.modes.find(x => 'c:' + x.id === mode) : null;
-  const serious = mode === 'meet' || mode === 'eval';
+  const serious = mode === 'meet' || mode === 'eval' || mode === 'genba';
+  const docs = serious ? await activeDocs(env) : '';
 
   let task;
   if (custom || (!serious && mode !== 'wacha')) {
@@ -260,6 +311,8 @@ async function speak(env, { who, mode = 'meet', round = 1, final = false, transc
       : 'あなたは進行役。ここまでの全員の発言（検証ラウンドがあればそれも）をふまえて、次の形で整理する。\n結論：\n正しかった主張／誤りだった主張：誰の何が正しく、誰の何が間違いだったか\nまだ確かめられていない点：\n公平に、遠慮なく。';
   } else if (round >= 2) {
     task = '今は「検証ラウンド」。ここまでの他のメンバーの発言を疑ってかかり、事実の誤り・根拠のない断定・調べ不足を名指しで指摘して、正しい情報を示す（遠慮なく論破してよい）。Geminiは調べた結果を根拠にし、ほかのメンバーは理屈や知識で穴を突く。正しい指摘には「それは正しい」と認め、自分の前の発言に誤りがあれば素直に訂正する。指摘することがなければ、一番大事な補足を1つ言う。';
+  } else if (mode === 'genba') {
+    task = 'ここは「現場モード」。管工事（給排水・空調・ガスなどの配管設備工事）の施工管理と職人の実務の視点で答える。工程・品質・安全・原価の管理、施工手順、試験・検査、関係法令や仕様書の考え方などを、現場で使える具体さで話す。あなたの担当「' + c.angle + '」の視点も生かす。登録資料（現場ルールなど）に関係する内容があれば必ずそれを優先し、「〇〇（資料名）では〜」と示す。法令・規格の条文や数値は、確かでなければ「要確認」と言い、確認先（元請の担当者・仕様書・メーカー資料・役所など）を言う。安全に関わることは、現場のルールと責任者の指示が最優先だと必ず添える。';
   } else if (mode === 'eval') {
     task = 'ここは「評価モード」。アキトが見せたもの（アプリ・商品・アイデアなど）を、あなたの担当「' + c.angle + '」の視点で評価する。良い点と改善点を具体的に。売れるかどうか、使いやすさにも触れる。';
   } else {
@@ -276,6 +329,7 @@ async function speak(env, { who, mode = 'meet', round = 1, final = false, transc
     st.memo ? '【アキトについて覚えていること】\n' + st.memo : '',
     st.recent.length ? '【これまでの会議（古い順）】\n' + st.recent.map(r => '- ' + r.text).join('\n') + '\n（関係があれば「前に〜って話したよね」と触れてよい）' : '',
     page ? '【アキトが送ったページの中身（' + (page.title || page.url) + '）】\n' + String(page.text || '').slice(0, 8000) : '',
+    docs ? '【登録資料（アキトが登録した現場ルールなど）】\n' + docs : '',
     image ? 'アキトが写真を送ってきた。写真に写っているものに具体的に触れる。' : '',
     task,
     '【出力ルール】日本語で' + len + '。最初に気分を ' + EMOS.map(e => '[' + e + ']').join(' ') + ' のどれか1つだけ書き、続けてセリフだけを書く。名前の見出しは書かない。箇条書きは使ってよい。',
