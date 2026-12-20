@@ -14,8 +14,17 @@ h1{font-size:18px;margin:0;flex:1}
 header a{color:var(--dim);font-size:13px}
 .wrap{position:relative;flex:1;min-height:0;background:radial-gradient(90% 80% at 50% 100%,#4a3a8c 0,#2b2160 50%,var(--bg) 85%)}
 canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
-.mk{position:absolute;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 2px #0008;display:grid;place-items:center;font-size:12px;font-weight:800;color:#fff;pointer-events:none}
-.mk.e{background:#3a8bffaa}.mk.m{background:#ff4a6eaa}.mk.c{background:#2cc28faa}
+.mk{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;border:2.5px solid var(--c);box-shadow:0 0 0 1.5px #000a;pointer-events:none}
+.mk::after{content:"";position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:var(--c);box-shadow:0 0 0 1px #000a}
+.mk b{position:absolute;bottom:100%;left:50%;transform:translate(-50%,-3px);background:var(--c);color:#111;font-size:11px;font-weight:800;padding:0 5px;border-radius:6px;white-space:nowrap}
+.mk.e{--c:#5aa2ff}.mk.m{--c:#ff6b8a}.mk.c{--c:#3fd99c}
+.mk.sel{width:30px;height:30px;margin:-15px 0 0 -15px;border-width:3px;box-shadow:0 0 0 2px #000a,0 0 0 6px #ffcf4a88}
+.zm{position:absolute;right:10px;bottom:10px;display:flex;flex-direction:column;gap:6px}
+.zm button{width:46px;min-height:46px;border-radius:50%;background:#000a;font-size:20px;padding:0}
+.chips{display:flex;gap:6px}
+.chips button{flex:1;min-height:40px;font-size:14px;padding:0 4px}
+.nudge{display:flex;gap:6px}
+.nudge button{flex:1;min-height:40px;font-size:18px}
 .hint{position:absolute;left:10px;right:10px;top:10px;background:#000b;border-radius:12px;padding:8px 12px;font-weight:800;font-size:15px;text-align:center;pointer-events:none}
 .hint:empty{display:none}
 .bar{background:var(--room);padding:10px 12px calc(10px + env(safe-area-inset-bottom));display:grid;gap:8px}
@@ -33,12 +42,14 @@ button[aria-pressed=true]{background:var(--acc);color:#2a1d00}
 </head>
 <body>
 <header><h1>🎬 絵を動かす（ためし）</h1><a href="./">AI会議室へ</a></header>
-<div class="wrap" id="wrap"><canvas id="cv"></canvas><div class="hint" id="hint"></div></div>
+<div class="wrap" id="wrap"><canvas id="cv"></canvas><div class="hint" id="hint"></div><div class="zm"><button id="zIn" aria-label="大きく">＋</button><button id="zOut" aria-label="小さく">－</button><button id="zFace" aria-label="顔に寄る" style="font-size:13px">顔</button><button id="zAll" aria-label="全体を見る" style="font-size:13px">全体</button></div></div>
 <div class="bar">
  <div class="row" id="rPick"><label class="file pri"><input type="file" id="file" accept="image/*" hidden>絵を選ぶ</label></div>
  <div id="rSet" hidden>
-  <div class="row"><button id="redo">印をつけ直す</button><button class="pri" id="go">これで動かす ▶</button></div>
-  <div class="note">印は指でずらせます。目の大きさ・口の大きさは下で合わせてください。</div>
+  <div class="chips" id="chips"></div>
+  <div class="nudge" style="margin-top:6px"><button data-n="-1,0" aria-label="左へ">←</button><button data-n="0,-1" aria-label="上へ">↑</button><button data-n="0,1" aria-label="下へ">↓</button><button data-n="1,0" aria-label="右へ">→</button></div>
+  <div class="row" style="margin-top:6px"><button id="redo">印をつけ直す</button><button class="pri" id="go">これで動かす ▶</button></div>
+  <div class="note">印を選んで、絵をタップするとそこへ動きます。2本指で拡大・1本指でずらせます。</div>
  </div>
  <div id="rPlay" hidden>
   <div class="row"><button id="talk">🗣 話す</button><button id="nod">うなずく</button><button id="tilt">首をかしげる</button><button id="wow">驚く</button></div>
@@ -106,8 +117,19 @@ if(gl){pg=gl.createProgram();gl.attachShader(pg,sh(gl.VERTEX_SHADER,VS));gl.atta
  gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
 }else hint.textContent='このスマホでは絵を動かせませんでした（WebGLが使えません）';
 
-function resize(){const d=Math.min(2,devicePixelRatio||1),r=wrap.getBoundingClientRect();cv.width=Math.round(r.width*d);cv.height=Math.round(r.height*d);
- const pad=12*d,s=Math.min((cv.width-pad*2)/iw,(cv.height-pad*2)/ih);fit={s,ox:(cv.width-iw*s)/2,oy:(cv.height-ih*s)/2,d};marks()}
+// 見え方：V.z＝拡大（1＝全体）・V.cx,cy＝画面の真ん中に来る絵の点
+const V={z:1,cx:0,cy:0};let s0=1,dpr=1;
+function resize(){dpr=Math.min(2,devicePixelRatio||1);const r=wrap.getBoundingClientRect();cv.width=Math.round(r.width*dpr);cv.height=Math.round(r.height*dpr);
+ const pad=12*dpr;s0=Math.min((cv.width-pad*2)/iw,(cv.height-pad*2)/ih);view()}
+function view(){V.z=Math.max(1,Math.min(12,V.z));const s=s0*V.z,hw=cv.width/2/s,hh=cv.height/2/s;
+ V.cx=iw/2>hw?Math.max(hw*.5,Math.min(iw-hw*.5,V.cx)):iw/2;V.cy=ih/2>hh?Math.max(hh*.5,Math.min(ih-hh*.5,V.cy)):ih/2;
+ fit={s,ox:cv.width/2-V.cx*s,oy:cv.height/2-V.cy*s,d:dpr};marks()}
+function zoomAt(k,px,py){const a=toImg(px,py);V.z*=k;view();const b=toImg(px,py);V.cx+=a[0]-b[0];V.cy+=a[1]-b[1];view()}
+function faceView(){const p=S.pts;if(!(p.L&&p.R))return;const D=Math.hypot(p.R[0]-p.L[0],p.R[1]-p.L[1]),c=[(p.L[0]+p.R[0])/2,(p.L[1]+p.R[1])/2+D*.4];
+ V.z=Math.min(cv.width,cv.height)/(D*4.2)/s0;V.cx=c[0];V.cy=c[1];view()}
+$('zIn').addEventListener('click',()=>{const r=cv.getBoundingClientRect();zoomAt(1.5,r.left+r.width/2,r.top+r.height/2)});
+$('zOut').addEventListener('click',()=>{const r=cv.getBoundingClientRect();zoomAt(1/1.5,r.left+r.width/2,r.top+r.height/2)});
+$('zFace').addEventListener('click',faceView);$('zAll').addEventListener('click',()=>{V.z=1;V.cx=iw/2;V.cy=ih/2;view()});
 addEventListener('resize',resize);if(window.ResizeObserver)new ResizeObserver(()=>resize()).observe(wrap);
 const toImg=(x,y)=>{const r=cv.getBoundingClientRect();return[((x-r.left)*fit.d-fit.ox)/fit.s,((y-r.top)*fit.d-fit.oy)/fit.s]};
 const toCss=p=>[(p[0]*fit.s+fit.ox)/fit.d,(p[1]*fit.s+fit.oy)/fit.d];
@@ -120,28 +142,45 @@ async function loadFile(f){const u=URL.createObjectURL(f);try{const im=new Image
 async function useImg(src){imgEl=new Image();imgEl.src=src;await imgEl.decode();iw=imgEl.naturalWidth;ih=imgEl.naturalHeight;
  if(gl){tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,imgEl);
   [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T].forEach(k=>gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE));gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR)}
- resize()}
+ V.z=1;V.cx=iw/2;V.cy=ih/2;resize()}
 for(const id of ['file','file2'])$(id).addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;hint.textContent='読み込み中…';
  try{S.img=await loadFile(f);S.pts={};await useImg(S.img);setMode('set');save()}catch(err){hint.textContent='絵を読み込めませんでした'}});
 
 // ===== 印（目・口・あご） =====
-const mkEls={};
-function marks(){wrap.querySelectorAll('.mk').forEach(m=>m.remove());if(mode!=='set')return;
- for(const [k,,c] of STEPS){const p=S.pts[k];if(!p)continue;const m=document.createElement('div');m.className='mk '+c;m.textContent={L:'目',R:'目',M:'口',C:'あご'}[k];const [x,y]=toCss(p);m.style.left=x+'px';m.style.top=y+'px';wrap.append(m)}}
+let sel='L';const NM={L:'左の目',R:'右の目',M:'口',C:'あご'};
+function marks(){wrap.querySelectorAll('.mk').forEach(m=>m.remove());chips();if(mode!=='set')return;
+ for(const [k,,c] of STEPS){const p=S.pts[k];if(!p)continue;const m=document.createElement('div');m.className='mk '+c+(k===sel?' sel':'');const b=document.createElement('b');b.textContent=NM[k];m.append(b);const [x,y]=toCss(p);m.style.left=x+'px';m.style.top=y+'px';wrap.append(m)}}
+function chips(){const el=$('chips');if(!el)return;el.textContent='';for(const [k] of STEPS){const b=document.createElement('button');b.textContent=NM[k];b.setAttribute('aria-pressed',k===sel);b.addEventListener('click',()=>{sel=k;marks();setHint()});el.append(b)}}
 const nextStep=()=>STEPS.find(s=>!S.pts[s[0]]);
-function setHint(){if(mode==='set'){const n=nextStep();hint.textContent=n?n[1]:'印を指でずらして合わせられます'}else if(mode==='play')hint.textContent='';else hint.textContent='顔が大きめに写った絵がおすすめです'}
-let drag=null;
-cv.addEventListener('pointerdown',e=>{if(mode!=='set'||!imgEl)return;const p=toImg(e.clientX,e.clientY);const n=nextStep();
- if(n){S.pts[n[0]]=p;save();marks();setHint();$('go').disabled=!!nextStep();return}
- let best=null,bd=1e9;for(const k in S.pts){const d=Math.hypot(S.pts[k][0]-p[0],S.pts[k][1]-p[1]);if(d<bd){bd=d;best=k}}
- if(bd*fit.s/fit.d<50){drag=best;cv.setPointerCapture(e.pointerId)}});
-cv.addEventListener('pointermove',e=>{if(!drag)return;S.pts[drag]=toImg(e.clientX,e.clientY);marks()});
-cv.addEventListener('pointerup',()=>{if(drag){drag=null;save()}});
-$('redo').addEventListener('click',()=>{S.pts={};save();marks();setHint();$('go').disabled=true});
+function setHint(){if(mode==='set'){const n=nextStep();hint.textContent=n?n[1]:'「'+NM[sel]+'」を動かす：絵をタップか、下の矢印'}else if(mode==='play')hint.textContent='';else hint.textContent='顔が大きめに写った絵がおすすめです'}
+function place(k,p){S.pts[k]=p;save();$('go').disabled=!!nextStep()}
+// 指：タップ＝印を置く／動かす、1本指で引く＝印をずらす（印の上から）か絵をずらす、2本指＝拡大
+const PT=new Map();let G=null;
+cv.addEventListener('pointerdown',e=>{if(!imgEl)return;cv.setPointerCapture(e.pointerId);PT.set(e.pointerId,[e.clientX,e.clientY]);
+ if(PT.size===2){const [a,b]=[...PT.values()];G={pinch:1,d:Math.hypot(a[0]-b[0],a[1]-b[1]),m:[(a[0]+b[0])/2,(a[1]+b[1])/2]};return}
+ if(PT.size>2)return;let hit=null;
+ if(mode==='set'){let bd=1e9;for(const k in S.pts){const c=toCss(S.pts[k]),r=cv.getBoundingClientRect();const d=Math.hypot(c[0]+r.left-e.clientX,c[1]+r.top-e.clientY);if(d<bd){bd=d;hit=k}}if(bd>26)hit=null}
+ G={x:e.clientX,y:e.clientY,lx:e.clientX,ly:e.clientY,mv:false,hit}});
+cv.addEventListener('pointermove',e=>{if(!G||!PT.has(e.pointerId))return;PT.set(e.pointerId,[e.clientX,e.clientY]);
+ if(G.pinch){if(PT.size<2)return;const [a,b]=[...PT.values()];const d=Math.hypot(a[0]-b[0],a[1]-b[1]),m=[(a[0]+b[0])/2,(a[1]+b[1])/2];
+  zoomAt(d/G.d,m[0],m[1]);const p0=toImg(G.m[0],G.m[1]),p1=toImg(m[0],m[1]);V.cx+=p0[0]-p1[0];V.cy+=p0[1]-p1[1];view();G.d=d;G.m=m;return}
+ if(!G.mv&&Math.hypot(e.clientX-G.x,e.clientY-G.y)<8)return;G.mv=true;
+ const dx=(e.clientX-G.lx)*dpr/fit.s,dy=(e.clientY-G.ly)*dpr/fit.s;G.lx=e.clientX;G.ly=e.clientY;
+ if(G.hit){sel=G.hit;S.pts[G.hit]=[S.pts[G.hit][0]+dx,S.pts[G.hit][1]+dy];marks()}else{V.cx-=dx;V.cy-=dy;view()}});
+function up(e){PT.delete(e.pointerId);if(!G)return;
+ if(G.pinch){if(PT.size===0)G=null;return}
+ if(mode==='set'&&!G.mv){const p=toImg(e.clientX,e.clientY);const n=nextStep();
+  if(n){place(n[0],p);const nn=nextStep();sel=nn?nn[0]:n[0];if(n[0]==='R'&&V.z<1.5)faceView()}else if(G.hit){sel=G.hit}else place(sel,p);marks();setHint()}
+ else if(G.mv&&G.hit)save();
+ G=null}
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('wheel',e=>{e.preventDefault();zoomAt(e.deltaY<0?1.15:1/1.15,e.clientX,e.clientY)},{passive:false});
+document.querySelectorAll('.nudge button').forEach(b=>b.addEventListener('click',()=>{if(!S.pts[sel])return;const [x,y]=b.dataset.n.split(',').map(Number),st=Math.max(.5,2*dpr/fit.s);S.pts[sel]=[S.pts[sel][0]+x*st,S.pts[sel][1]+y*st];save();marks()}));
+$('redo').addEventListener('click',()=>{S.pts={};sel='L';save();marks();setHint();$('go').disabled=true});
 $('go').addEventListener('click',()=>setMode('play'));
 $('edit').addEventListener('click',()=>setMode('set'));
 for(const k of ['es','ms','st']){$(k).value=S[k];$(k).addEventListener('input',()=>{S[k]=+$(k).value;save()})}
-function setMode(m){mode=m;$('rPick').hidden=m!=='pick';$('rSet').hidden=m!=='set';$('rPlay').hidden=m!=='play';$('rAdj').hidden=m==='pick';$('go').disabled=!!nextStep();marks();setHint()}
+function setMode(m){mode=m;$('rPick').hidden=m!=='pick';$('rSet').hidden=m!=='set';$('rPlay').hidden=m!=='play';$('rAdj').hidden=m!=='play';$('go').disabled=!!nextStep();marks();setHint()}
 
 // ===== 動き =====
 const A={bl:0,op:0,opT:0,talkEnd:0,nextBl:0,blS:-1,acts:[]};
@@ -176,7 +215,7 @@ function frame(){requestAnimationFrame(frame);if(!gl||!tex)return;const t=perfor
  const on=ok&&mode==='play'?1:0;gl.uniform1f(U.YAW,yaw*on);gl.uniform1f(U.PIT,pit*on);gl.uniform1f(U.ROL,rol*on);gl.uniform1f(U.BR,br*on);
  gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
 requestAnimationFrame(frame);
-window.__ugoki={S,A,act,setMode};
+window.__ugoki={S,A,act,setMode,css:p=>toCss(p),V};
 (async()=>{if(S.img){try{await useImg(S.img);const all=STEPS.every(s=>S.pts[s[0]]);setMode(all?'play':'set')}catch(e){setMode('pick')}}else{resize();setMode('pick')}})();
 }
 </script>
