@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>絵を動かす（ためし）</title>
+<style>
+:root{color-scheme:dark;--bg:#16122b;--room:#231c45;--ink:#f4f0ff;--dim:#b5acd6;--acc:#ffcf4a;--card:#2d2558}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Hiragino Maru Gothic ProN",sans-serif;display:flex;flex-direction:column;height:100dvh;overflow:hidden}
+header{display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--room)}
+h1{font-size:18px;margin:0;flex:1}
+header a{color:var(--dim);font-size:13px}
+.wrap{position:relative;flex:1;min-height:0;background:radial-gradient(90% 80% at 50% 100%,#4a3a8c 0,#2b2160 50%,var(--bg) 85%)}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.mk{position:absolute;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 2px #0008;display:grid;place-items:center;font-size:12px;font-weight:800;color:#fff;pointer-events:none}
+.mk.e{background:#3a8bffaa}.mk.m{background:#ff4a6eaa}.mk.c{background:#2cc28faa}
+.hint{position:absolute;left:10px;right:10px;top:10px;background:#000b;border-radius:12px;padding:8px 12px;font-weight:800;font-size:15px;text-align:center;pointer-events:none}
+.hint:empty{display:none}
+.bar{background:var(--room);padding:10px 12px calc(10px + env(safe-area-inset-bottom));display:grid;gap:8px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row>*{flex:1}
+button,.file{border:0;border-radius:12px;min-height:46px;font:inherit;font-weight:800;cursor:pointer;background:var(--card);color:var(--ink);display:grid;place-items:center;padding:0 8px;font-size:15px}
+.pri{background:var(--acc);color:#2a1d00}
+button[aria-pressed=true]{background:var(--acc);color:#2a1d00}
+.sl{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--dim)}
+.sl span{width:5.5em;flex:none}
+.sl input{flex:1}
+.note{font-size:12px;color:var(--dim);text-align:center}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><h1>🎬 絵を動かす（ためし）</h1><a href="./">AI会議室へ</a></header>
+<div class="wrap" id="wrap"><canvas id="cv"></canvas><div class="hint" id="hint"></div></div>
+<div class="bar">
+ <div class="row" id="rPick"><label class="file pri"><input type="file" id="file" accept="image/*" hidden>絵を選ぶ</label></div>
+ <div id="rSet" hidden>
+  <div class="row"><button id="redo">印をつけ直す</button><button class="pri" id="go">これで動かす ▶</button></div>
+  <div class="note">印は指でずらせます。目の大きさ・口の大きさは下で合わせてください。</div>
+ </div>
+ <div id="rPlay" hidden>
+  <div class="row"><button id="talk">🗣 話す</button><button id="nod">うなずく</button><button id="tilt">首をかしげる</button><button id="wow">驚く</button></div>
+ </div>
+ <div id="rAdj" hidden>
+  <label class="sl"><span>目の大きさ</span><input type="range" id="es" min="0.5" max="1.8" step="0.05" value="1"></label>
+  <label class="sl"><span>口の大きさ</span><input type="range" id="ms" min="0.5" max="1.8" step="0.05" value="1"></label>
+  <label class="sl"><span>動きの強さ</span><input type="range" id="st" min="0" max="2" step="0.1" value="1"></label>
+  <div class="row"><label class="file"><input type="file" id="file2" accept="image/*" hidden>別の絵にする</label><button id="edit">印を直す</button></div>
+ </div>
+</div>
+<script>
+{
+// 1枚の絵を、目・口・あごの印をもとに少しずつ曲げて動かす（スマホの中だけ・AIは使わない）
+const cv=document.getElementById('cv'),wrap=document.getElementById('wrap'),hint=document.getElementById('hint');
+const $=id=>document.getElementById(id);
+const gl=cv.getContext('webgl',{premultipliedAlpha:false,antialias:false});
+const RM=matchMedia('(prefers-reduced-motion: reduce)');
+const STEPS=[['L','向かって左の目の真ん中をタップ','e'],['R','向かって右の目の真ん中をタップ','e'],['M','口の真ん中をタップ','m'],['C','あご（首のつけ根の少し上）をタップ','c']];
+let S={img:'',pts:{},es:1,ms:1,st:1},mode='pick',imgEl=null,iw=1,ih=1,fit={s:1,ox:0,oy:0};
+try{S=Object.assign(S,JSON.parse(localStorage.getItem('ugoki-v1'))||{})}catch(e){}
+const save=()=>{try{localStorage.setItem('ugoki-v1',JSON.stringify(S))}catch(e){hint.textContent='絵が大きくて端末に残せませんでした（動かすことはできます）'}};
+
+// ===== WebGL =====
+const VS='attribute vec2 a;varying vec2 vP;uniform vec2 CS;void main(){vP=vec2((a.x+1.)*.5*CS.x,(1.-(a.y+1.)*.5)*CS.y);gl_Position=vec4(a,0.,1.);}';
+const FS=`precision highp float;
+varying vec2 vP;uniform sampler2D T;uniform vec2 IS,OFF;uniform float SC;
+uniform vec2 EL,ER,MO,CH;uniform float D,ES,MS,BL,OP,YAW,PIT,ROL,BR;
+vec2 rot(vec2 p,float a){float c=cos(a),s=sin(a);return vec2(c*p.x-s*p.y,s*p.x+c*p.y);}
+void main(){
+ vec2 P=(vP-OFF)/SC;
+ if(P.x<0.||P.y<0.||P.x>IS.x||P.y>IS.y){gl_FragColor=vec4(0.);return;}
+ float B=smoothstep(IS.y,CH.y,P.y)*(1.-smoothstep(D*2.,D*4.5,abs(P.x-CH.x)));
+ P.y+=BR*D*.03*B;
+ vec2 em=(EL+ER)*.5;vec2 fc=mix(em,MO,.4);float Rh=max(D*1.6,distance(em,CH)*1.35);
+ float wh=(1.-smoothstep(Rh*.85,Rh*1.6,distance(P,fc)))*(1.-smoothstep(CH.y,CH.y+D*.7,P.y));
+ P=CH+rot(P-CH,-ROL*wh);
+ float pr=1.-min(1.,dot(P-fc,P-fc)/(Rh*Rh));
+ P.x-=YAW*D*.14*pr*wh;P.y-=PIT*D*.10*pr*wh;
+ vec3 add=vec3(0.);float am=0.;
+ for(int i=0;i<2;i++){vec2 e=i==0?EL:ER;float ew=D*.24*ES,eh=D*.15*ES;float u=(P.x-e.x)/ew,v=(P.y-e.y)/eh;
+  if(abs(u)<1.&&BL>.01&&v>-3.&&v<1.2){float hu=sqrt(1.-u*u);float lp=mix(-hu,.3*hu,BL);float f=1.-smoothstep(.75,1.,abs(u));float sv=v;
+   if(v>=-hu&&v<lp)sv=hu+.25+(lp-v)*.45;else if(v>=lp&&v<=hu)sv=-hu+(v-lp)/max(hu-lp,.001)*2.*hu;
+   P.y=mix(P.y,e.y+sv*eh,f);
+   float l=.8*(1.-smoothstep(.04,.13,abs(v-lp)))*smoothstep(.15,.45,BL)*f;if(l>am){am=l;add=vec3(.13,.08,.09);}}}
+ float gm=0.;vec3 mc=vec3(0.);
+ float mw=D*.36*MS,mh=D*.10*MS,g=OP*mh*1.8;
+ if(g>.05){float u=(P.x-MO.x)/mw;float A=exp(-pow(abs(u)/1.05,4.));float t=clamp((P.y-MO.y)/max(CH.y-MO.y,1.),0.,1.);
+  float top=MO.y-.3*g*A,bot=MO.y+.7*g*A,fw=1.2/SC;
+  if(P.y>bot)P.y-=.7*g*A*(1.-smoothstep(.5,1.,t));
+  else if(P.y<top)P.y+=.3*g*A*(1.-smoothstep(0.,1.5*mh,MO.y-P.y));
+  else{float q=(P.y-top)/max(bot-top,.001);gm=smoothstep(0.,fw,P.y-top)*smoothstep(0.,fw,bot-P.y)*smoothstep(.12,.3,A);
+   mc=mix(vec3(.42,.1,.13),vec3(.2,.04,.06),sin(q*3.1416));if(q>.62)mc=mix(mc,vec3(.78,.38,.42),smoothstep(.62,.95,q)*.8);
+   if(q<.16&&OP>.45)mc=mix(mc,vec3(.95),(1.-q/.16)*.85);P.y=top;}}
+ vec4 c=texture2D(T,clamp(P/IS,0.,1.));
+ c.rgb=mix(c.rgb,mc,gm);c.a=max(c.a,gm);c.rgb=mix(c.rgb,add,am);
+ gl_FragColor=c;}`;
+function sh(t,s){const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o));return o}
+let pg,U={},tex;
+if(gl){pg=gl.createProgram();gl.attachShader(pg,sh(gl.VERTEX_SHADER,VS));gl.attachShader(pg,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(pg);gl.useProgram(pg);
+ const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+ const a=gl.getAttribLocation(pg,'a');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
+ 'CS IS OFF SC EL ER MO CH D ES MS BL OP YAW PIT ROL BR T'.split(' ').forEach(k=>U[k]=gl.getUniformLocation(pg,k));
+ gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+}else hint.textContent='このスマホでは絵を動かせませんでした（WebGLが使えません）';
+
+function resize(){const d=Math.min(2,devicePixelRatio||1),r=wrap.getBoundingClientRect();cv.width=Math.round(r.width*d);cv.height=Math.round(r.height*d);
+ const pad=12*d,s=Math.min((cv.width-pad*2)/iw,(cv.height-pad*2)/ih);fit={s,ox:(cv.width-iw*s)/2,oy:(cv.height-ih*s)/2,d};marks()}
+addEventListener('resize',resize);if(window.ResizeObserver)new ResizeObserver(()=>resize()).observe(wrap);
+const toImg=(x,y)=>{const r=cv.getBoundingClientRect();return[((x-r.left)*fit.d-fit.ox)/fit.s,((y-r.top)*fit.d-fit.oy)/fit.s]};
+const toCss=p=>[(p[0]*fit.s+fit.ox)/fit.d,(p[1]*fit.s+fit.oy)/fit.d];
+
+// 絵を小さくして読む（長い辺1024）
+async function loadFile(f){const u=URL.createObjectURL(f);try{const im=new Image();im.src=u;await im.decode();const k=Math.min(1,1024/Math.max(im.naturalWidth,im.naturalHeight));
+ const c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);const g=c.getContext('2d');g.drawImage(im,0,0,c.width,c.height);
+ const a=g.getImageData(0,0,c.width,c.height).data;let tr=false;for(let i=3;i<a.length;i+=40)if(a[i]<250){tr=true;break}
+ return tr?c.toDataURL('image/png'):c.toDataURL('image/jpeg',.88)}finally{URL.revokeObjectURL(u)}}
+async function useImg(src){imgEl=new Image();imgEl.src=src;await imgEl.decode();iw=imgEl.naturalWidth;ih=imgEl.naturalHeight;
+ if(gl){tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,imgEl);
+  [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T].forEach(k=>gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE));gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR)}
+ resize()}
+for(const id of ['file','file2'])$(id).addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;hint.textContent='読み込み中…';
+ try{S.img=await loadFile(f);S.pts={};await useImg(S.img);setMode('set');save()}catch(err){hint.textContent='絵を読み込めませんでした'}});
+
+// ===== 印（目・口・あご） =====
+const mkEls={};
+function marks(){wrap.querySelectorAll('.mk').forEach(m=>m.remove());if(mode!=='set')return;
+ for(const [k,,c] of STEPS){const p=S.pts[k];if(!p)continue;const m=document.createElement('div');m.className='mk '+c;m.textContent={L:'目',R:'目',M:'口',C:'あご'}[k];const [x,y]=toCss(p);m.style.left=x+'px';m.style.top=y+'px';wrap.append(m)}}
+const nextStep=()=>STEPS.find(s=>!S.pts[s[0]]);
+function setHint(){if(mode==='set'){const n=nextStep();hint.textContent=n?n[1]:'印を指でずらして合わせられます'}else if(mode==='play')hint.textContent='';else hint.textContent='顔が大きめに写った絵がおすすめです'}
+let drag=null;
+cv.addEventListener('pointerdown',e=>{if(mode!=='set'||!imgEl)return;const p=toImg(e.clientX,e.clientY);const n=nextStep();
+ if(n){S.pts[n[0]]=p;save();marks();setHint();$('go').disabled=!!nextStep();return}
+ let best=null,bd=1e9;for(const k in S.pts){const d=Math.hypot(S.pts[k][0]-p[0],S.pts[k][1]-p[1]);if(d<bd){bd=d;best=k}}
+ if(bd*fit.s/fit.d<50){drag=best;cv.setPointerCapture(e.pointerId)}});
+cv.addEventListener('pointermove',e=>{if(!drag)return;S.pts[drag]=toImg(e.clientX,e.clientY);marks()});
+cv.addEventListener('pointerup',()=>{if(drag){drag=null;save()}});
+$('redo').addEventListener('click',()=>{S.pts={};save();marks();setHint();$('go').disabled=true});
+$('go').addEventListener('click',()=>setMode('play'));
+$('edit').addEventListener('click',()=>setMode('set'));
+for(const k of ['es','ms','st']){$(k).value=S[k];$(k).addEventListener('input',()=>{S[k]=+$(k).value;save()})}
+function setMode(m){mode=m;$('rPick').hidden=m!=='pick';$('rSet').hidden=m!=='set';$('rPlay').hidden=m!=='play';$('rAdj').hidden=m==='pick';$('go').disabled=!!nextStep();marks();setHint()}
+
+// ===== 動き =====
+const A={bl:0,op:0,opT:0,talkEnd:0,nextBl:0,blS:-1,acts:[]};
+const ph=[Math.random()*6,Math.random()*6,Math.random()*6];
+const env=(x)=>x<0||x>1?0:Math.sin(Math.PI*x);
+function act(k,dur){A.acts.push({k,t0:performance.now()/1000,dur})}
+$('talk').addEventListener('click',()=>{A.talkEnd=performance.now()/1000+3});
+$('nod').addEventListener('click',()=>act('nod',1));
+$('tilt').addEventListener('click',()=>act('tilt',1.5));
+$('wow').addEventListener('click',()=>act('wow',.9));
+function frame(){requestAnimationFrame(frame);if(!gl||!tex)return;const t=performance.now()/1000,st=RM.matches?0:S.st;
+ let yaw=(Math.sin(t*.7+ph[0])*.6+Math.sin(t*1.3+ph[1])*.4)*.5*st,rol=Math.sin(t*.5+ph[2])*.035*st,pit=Math.sin(t*.9+ph[1])*.15*st,br=RM.matches?0:Math.sin(t*Math.PI*2/3.8);
+ // まばたき（2〜5秒おき・ときどき2回）
+ if(mode==='play'&&!RM.matches){if(!A.nextBl)A.nextBl=t+1.5;if(t>A.nextBl){A.blS=t;A.nextBl=t+2+Math.random()*3;if(Math.random()<.2)A.dbl=t+.32}if(A.dbl&&t>A.dbl){A.blS=t;A.dbl=0}}
+ let bl=A.blS>=0?env((t-A.blS)/.17):0;
+ // 話す：口をばらばらに開け閉め
+ if(t<A.talkEnd){if(!A.opN||t>A.opN){A.opT=[0,.35,.7,1,.5][Math.floor(Math.random()*5)];A.opN=t+.08+Math.random()*.08}}else A.opT=0;
+ A.op+=(A.opT-A.op)*.35;
+ A.acts=A.acts.filter(a=>t-a.t0<a.dur);
+ for(const a of A.acts){const x=(t-a.t0)/a.dur;
+  if(a.k==='nod')pit+=Math.sin(x*Math.PI*2)*Math.sin(x*Math.PI)*1.1;
+  if(a.k==='tilt')rol+=env(Math.min(1,x*1.6))*.13*(x<.62?1:env(.5+(x-.62)*1.3));
+  if(a.k==='wow'){pit-=env(x)*.7;bl=0;A.op=Math.max(A.op,env(x)*.55)}}
+ if(mode!=='play'){bl=0;A.op=0}
+ const p=S.pts,ok=p.L&&p.R&&p.M&&p.C;
+ gl.viewport(0,0,cv.width,cv.height);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
+ gl.uniform2f(U.CS,cv.width,cv.height);gl.uniform2f(U.IS,iw,ih);gl.uniform2f(U.OFF,fit.ox,fit.oy);gl.uniform1f(U.SC,fit.s);
+ const L=ok?p.L:[iw*.4,ih*.4],R=ok?p.R:[iw*.6,ih*.4],M=ok?p.M:[iw*.5,ih*.55],C=ok?p.C:[iw*.5,ih*.7];
+ gl.uniform2f(U.EL,...L);gl.uniform2f(U.ER,...R);gl.uniform2f(U.MO,...M);gl.uniform2f(U.CH,...C);gl.uniform1f(U.D,Math.max(4,Math.hypot(R[0]-L[0],R[1]-L[1])));
+ gl.uniform1f(U.ES,S.es);gl.uniform1f(U.MS,S.ms);gl.uniform1f(U.BL,ok?bl:0);gl.uniform1f(U.OP,ok?A.op:0);
+ const on=ok&&mode==='play'?1:0;gl.uniform1f(U.YAW,yaw*on);gl.uniform1f(U.PIT,pit*on);gl.uniform1f(U.ROL,rol*on);gl.uniform1f(U.BR,br*on);
+ gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
+requestAnimationFrame(frame);
+window.__ugoki={S,A,act,setMode};
+(async()=>{if(S.img){try{await useImg(S.img);const all=STEPS.every(s=>S.pts[s[0]]);setMode(all?'play':'set')}catch(e){setMode('pick')}}else{resize();setMode('pick')}})();
+}
+</script>
+</body>
+</html>

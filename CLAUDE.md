@@ -5,6 +5,7 @@
 
 ## 構成
 - `public/index.html` … アプリ本体（画面）。1ファイルにHTML・CSS・JSを全部入れている。外部ライブラリなし。
+- `public/ugoki.html` … 🎬 絵を動かす（ためし・1ファイル・サーバーは使わない）。1枚の絵に目2つ・口・あごの印 `S.pts`（L R M C・絵の px）を付け、WebGL の1枚の板の色を決める所（FS）で絵を曲げて動かす：息（あごより下を上へ）・頭の揺れ（あごを軸に回す・顔の真ん中ほど横にずらす）・まばたき（まぶたの所は目の下の肌を引きのばす・まつげの線）・口（上下に開いて中を赤黒く・あごを下げる）。動きは `frame()`（`A`：bl・op・acts＝nod／tilt／wow）。端末に `ugoki-v1`（絵は長い辺1024）。⚙の見た目からリンク。
 - `worker.js` … 中継サーバー（Cloudflare Worker）。OpenRouter経由で各社のAIを呼ぶ。記憶・設定・記録・資料はKV（`MEMORY`）に保存。
 - `wrangler.jsonc` … Cloudflareの設定。`public/` を静的ファイルとして配信し、それ以外のパスは `worker.js` が受ける。
 - URL：https://ai-kaigi.wada114aki.workers.dev
